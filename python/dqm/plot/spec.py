@@ -138,6 +138,12 @@ class SeriesTrace:
     label: str = ""
     color: Optional[str] = None
     style: str = "markers"  # "markers", "lines", or "lines+markers"
+    # One line of hover text per point, for when the x value is a position
+    # rather than the quantity itself -- a run/subrun spread along the axis,
+    # say, where the number plotted is a placement and the number wanted is
+    # what it stands for. Honoured by the interactive renderer; a static
+    # image has no hover and ignores it.
+    hover: Optional[Sequence[str]] = None
 
     @property
     def is_datetime(self) -> bool:
@@ -231,6 +237,13 @@ class PlotSpec:
     xlim: Optional[Tuple[float, float]] = None
     ylim: Optional[Tuple[float, float]] = None
     legend: bool = True
+    # Where to put x tick labels and what to write on them, as
+    # (positions, labels). For an axis whose numbers are not meant to be read
+    # off directly: run mode plots a run at an integer and its subruns in the
+    # space above it, so a label belongs on the integers and nowhere else.
+    # Left alone, both renderers choose ticks themselves -- which is right for
+    # a time axis and wrong for that one.
+    xticks: Optional[Tuple[Sequence[float], Sequence[str]]] = None
     annotations: List[str] = field(default_factory=list)
     meta: Dict[str, Any] = field(default_factory=dict)
 
@@ -249,10 +262,12 @@ class PlotSpec:
 
     def add_series(self, x, y, yerr=None, label: str = "",
                    color: Optional[str] = None,
-                   style: str = "markers") -> "PlotSpec":
+                   style: str = "markers",
+                   hover: Optional[Sequence[str]] = None) -> "PlotSpec":
         """Add an x/y series -- a timeline, or any non-histogram curve."""
         self.series.append(
-            SeriesTrace(x=x, y=y, yerr=yerr, label=label, color=color, style=style)
+            SeriesTrace(x=x, y=y, yerr=yerr, label=label, color=color,
+                        style=style, hover=hover)
         )
         return self
 

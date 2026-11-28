@@ -133,3 +133,56 @@ def test_a_full_grid_hides_nothing():
 
 def test_an_empty_grid_is_still_a_figure():
     assert to_plotly_grid([]).layout is not None
+
+
+# -- the spec's own ticks and hover ------------------------------------------
+
+def test_named_x_ticks_reach_the_figure():
+    """Positions as well as text: an auto-chosen tick on a run axis lands
+    mid-run, where no format string can label it honestly."""
+    spec = panel()
+    spec.xticks = ([125899.0, 125900.0], ["125899", "125900"])
+    ax = to_plotly(spec).layout.xaxis
+    assert ax.tickmode == "array"
+    assert list(ax.tickvals) == [125899.0, 125900.0]
+    assert list(ax.ticktext) == ["125899", "125900"]
+
+
+def test_without_named_ticks_the_axis_is_left_alone():
+    ax = to_plotly(panel()).layout.xaxis
+    assert ax.tickmode is None
+    assert ax.ticktext is None
+
+
+def test_named_ticks_reach_every_panel_of_a_grid():
+    a, b = panel(), panel()
+    a.xticks = b.xticks = ([1.0, 2.0], ["one", "two"])
+    fig = to_plotly_grid([a, b])
+    for key in ("xaxis", "xaxis2"):
+        assert fig.layout[key].tickmode == "array"
+        assert list(fig.layout[key].ticktext) == ["one", "two"]
+
+
+def test_per_point_hover_replaces_the_default():
+    spec = PlotSpec()
+    spec.add_series(X, Y, hover=[f"point {i}" for i in X])
+    trace = to_plotly(spec).data[0]
+    assert trace.hovertemplate == "%{text}<extra></extra>"
+    assert trace.text[0] == "point 0"
+
+
+def test_a_series_without_hover_keeps_plotlys_own():
+    spec = PlotSpec()
+    spec.add_series(X, Y)
+    trace = to_plotly(spec).data[0]
+    assert trace.hovertemplate is None
+    assert trace.text is None
+
+
+def test_the_hovermode_can_be_overridden():
+    """A caller whose x is a placement asks for "closest": the unified box
+    heads itself with the raw axis number."""
+    assert to_plotly(panel()).layout.hovermode == "x unified"
+    assert to_plotly(panel(), hovermode="closest").layout.hovermode == "closest"
+    assert to_plotly_grid([panel()]).layout.hovermode == "x unified"
+    assert to_plotly_grid([panel()], hovermode="closest").layout.hovermode == "closest"
