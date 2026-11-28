@@ -60,6 +60,21 @@ AXIS_STYLE = dict(
 )
 
 
+def _tick_kw(spec: PlotSpec) -> dict:
+    """Axis keywords for a spec that names its own x ticks.
+
+    tickmode="array" rather than a format string: the positions matter as
+    much as the text. In run mode a point sits at run + a fraction for its
+    subrun, so an auto-chosen tick lands mid-run and any format would label
+    it with a run number it is not -- and the default SI format writes
+    125908 as "125.908k" besides.
+    """
+    if spec.xticks is None:
+        return {}
+    vals, text = spec.xticks
+    return dict(tickmode="array", tickvals=list(vals), ticktext=list(text))
+
+
 def _step_xy(edges, values):
     """Bin edges and contents as a staircase.
 
@@ -119,6 +134,10 @@ def _draw(fig, spec: PlotSpec, row=None, col=None):
         x, y, err = strace.arrays()
         color = spec.color_for(len(spec.traces) + k, strace.color)
         mode = {"markers": "markers", "lines": "lines"}.get(strace.style, "lines+markers")
+        # The hover text replaces the default "x, y" entirely rather than
+        # adding to it: the point of supplying it is that the x plotted is a
+        # placement and not the number anyone wants to read.
+        hover = list(strace.hover) if strace.hover is not None else None
         fig.add_trace(
             go.Scatter(
                 x=x, y=y, mode=mode, name=strace.label or f"series {k + 1}",
@@ -126,6 +145,8 @@ def _draw(fig, spec: PlotSpec, row=None, col=None):
                 line=dict(color=color, width=1.5),
                 error_y=(dict(type="data", array=err, visible=True, color=color,
                               thickness=1) if err is not None else None),
+                text=hover,
+                hovertemplate=("%{text}<extra></extra>" if hover else None),
             ), **where
         )
 
@@ -170,7 +191,8 @@ def _draw(fig, spec: PlotSpec, row=None, col=None):
     return fig
 
 
-def to_plotly(spec: PlotSpec, height: int = 500, template: str = "plotly_white"):
+def to_plotly(spec: PlotSpec, height: int = 500, template: str = "plotly_white",
+              hovermode: str = "x unified"):
     """Build a plotly Figure from a PlotSpec."""
     fig = go.Figure()
     _draw(fig, spec)
@@ -179,6 +201,7 @@ def to_plotly(spec: PlotSpec, height: int = 500, template: str = "plotly_white")
     # still wins.
     fig.update_xaxes(**AXIS_STYLE)
     fig.update_yaxes(**AXIS_STYLE)
+    fig.update_xaxes(**_tick_kw(spec))
 
     fig.update_layout(
         title=spec.title or None,
@@ -189,7 +212,7 @@ def to_plotly(spec: PlotSpec, height: int = 500, template: str = "plotly_white")
         showlegend=spec.legend and bool(spec.traces or spec.fits or spec.series),
         legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01),
         margin=dict(l=60, r=30, t=50 if spec.title else 20, b=50),
-        hovermode="x unified",
+        hovermode=hovermode,
     )
     if spec.logx:
         fig.update_xaxes(type="log")
@@ -211,6 +234,7 @@ def to_plotly_grid(
     titles: Optional[Sequence[str]] = None,
     cols: int = 1,
     title_colors: Optional[Sequence[str]] = None,
+    hovermode: Optional[str] = None,
 ):
     """Arrange several specs as separate panels in one figure.
 
@@ -261,6 +285,11 @@ def to_plotly_grid(
         # updates below still win.
         fig.update_xaxes(**AXIS_STYLE, row=row, col=col)
         fig.update_yaxes(**AXIS_STYLE, row=row, col=col)
+        # Per panel, since each spec names its own -- in practice the same
+        # ticks, because a shared x axis means they have to be.
+        tick_kw = _tick_kw(spec)
+        if tick_kw:
+            fig.update_xaxes(**tick_kw, row=row, col=col)
         fig.update_yaxes(title_text=spec.ylabel or None, row=row, col=col)
         if spec.logy:
             fig.update_yaxes(type="log", row=row, col=col)
@@ -290,7 +319,11 @@ def to_plotly_grid(
         # Per-panel legends would stack into a column of near-identical
         # entries; the panel titles already say what each one is.
         showlegend=False,
-        hovermode="x unified" if cols == 1 else "closest",
+        # "x unified" gathers every panel's point at one x, which is what a
+        # shared time axis wants. A caller whose x is a placement rather than
+        # a value passes "closest" instead: the unified box heads itself with
+        # the raw axis number, and that number is the thing being hidden.
+        hovermode=hovermode or ("x unified" if cols == 1 else "closest"),
     )
     for i, note in enumerate(fig.layout.annotations[: len(specs)]):
         # make_subplots titles default to a size that competes with the

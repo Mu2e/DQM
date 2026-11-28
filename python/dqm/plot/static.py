@@ -223,6 +223,15 @@ def _draw(fig, ax, spec: PlotSpec, show_xlabel: bool = True) -> None:
         ax.set_xlim(*spec.xlim)
     if spec.ylim:
         ax.set_ylim(*spec.ylim)
+    if spec.xticks is not None:
+        # After set_xlim, which would otherwise re-choose the locator. Both
+        # renderers honour these so an exported run-mode timeline carries the
+        # same axis as the browser's -- matplotlib's default would write
+        # 125908 as an offset plus a small number, which is the same
+        # unreadability as plotly's "125.908k" by another route.
+        vals, text = spec.xticks
+        ax.set_xticks(list(vals))
+        ax.set_xticklabels(list(text))
     has_labels = (any(t.label for t in spec.traces)
                   or any(s_.label for s_ in spec.series)
                   or any(f.label for f in spec.fits))

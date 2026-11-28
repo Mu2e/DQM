@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import dash
 from dash import ALL, Input, Output, State, dcc, html
 
-from dqm.bands import in_force, newest_first
+from dqm.bands import as_int, in_force, newest_first
 from dqm.plot import PlotSpec, to_plotly_grid
 from dqm.plot.spec import PALETTE
 from dqm.schema import CODE_VALUES
@@ -160,6 +160,77 @@ def _window_for_mode(mode, current) -> Tuple[str, str, str]:
     if current is not None and str(current).strip() == "":
         return spec["label"], spec["default"], ""
     return spec["label"], spec["default"], spec["default"]
+
+
+# How much of the gap between run N and run N+1 the subruns of run N occupy.
+# Short of 1.0 so there is a visible gutter before the next run's tick and a
+# point can never land on it: a subrun at the top of its run must not be
+# mistaken for the start of the next one.
+RUN_SLOT = 0.85
+
+
+def _subrun_bounds(frames, run_col: str = "start_run",
+                   sub_col: str = "start_subrun") -> Dict[int, Tuple[int, int]]:
+    """The lowest and highest subrun of each run, across every panel.
+
+    Across every panel, not per panel, and that is the whole point: the
+    panels share one x axis, so a vertical line through the stack has to mean
+    one subrun. Normalising each panel by its own frame would place the same
+    (run, subrun) at different x in two panels whenever they hold different
+    subruns -- which is exactly what happens when one metric is missing from
+    some files -- and the panels would quietly stop lining up.
+    """
+    bounds: Dict[int, Tuple[int, int]] = {}
+    for frame in frames:
+        if frame is None or frame.empty:
+            continue
+        if run_col not in frame.columns or sub_col not in frame.columns:
+            continue
+        for run, sub in zip(frame[run_col], frame[sub_col]):
+            run, sub = as_int(run), as_int(sub)
+            if run is None or sub is None:
+                continue
+            lo, hi = bounds.get(run, (sub, sub))
+            bounds[run] = (min(lo, sub), max(hi, sub))
+    return bounds
+
+
+def _spread(run, subrun, bounds: Dict[int, Tuple[int, int]]) -> Optional[float]:
+    """Where a (run, subrun) sits on a run axis.
+
+    A run occupies the interval [N, N+RUN_SLOT], its earliest subrun on the
+    tick itself -- so a tick reads as "run N starts here" -- and the rest
+    spread in proportion to subrun number. Proportion rather than rank so a
+    gap in the subruns shows as a gap, which is information: a file missing
+    from the middle of a run is worth seeing.
+
+    A run with a single subrun sits on its tick. None when the point cannot
+    be placed, which a caller drops rather than plotting at a guess.
+    """
+    run, subrun = as_int(run), as_int(subrun)
+    if run is None:
+        return None
+    lo, hi = bounds.get(run, (None, None))
+    if lo is None or subrun is None or hi == lo:
+        return float(run)
+    return run + RUN_SLOT * (subrun - lo) / (hi - lo)
+
+
+def _run_ticks(bounds: Dict[int, Tuple[int, int]], most: int = 12):
+    """Tick positions and labels for a run axis: the runs themselves.
+
+    Run numbers are 6-digit integers and are written out in full, so the
+    labels are the only thing on the axis and they are never a rounded or
+    SI-abbreviated version of a run that does not exist. Thinned when there
+    are more runs than will fit, since every run still gets a tick mark from
+    its own points.
+    """
+    runs = sorted(bounds)
+    if not runs:
+        return None
+    step = max(1, -(-len(runs) // most))  # ceiling division
+    shown = runs[::step]
+    return [float(r) for r in shown], [str(r) for r in shown]
 
 
 def _band_steps(ordered, key: str, vid: int, bands) -> Tuple[List, List]:
@@ -715,6 +786,12 @@ def register(app) -> None:
         total = 0
         code_totals: Dict[int, int] = {}
 
+        # Run mode plots a position, not a run: every subrun of run N used to
+        # land on N, stacking a hundred-odd files of one run into a single
+        # point. Computed once over all the panels -- see _subrun_bounds.
+        bounds = _subrun_bounds(frames) if mode == "run" else {}
+        xticks = _run_ticks(bounds) if mode == "run" else None
+
         for index, ((sid, vid), df) in enumerate(zip(pairs, frames)):
             metric = name_by_vid.get(vid, str(vid))
             source = source_by_sid.get(sid, str(sid))
@@ -731,13 +808,45 @@ def register(app) -> None:
             for k, n in df["code"].value_counts().to_dict().items():
                 code_totals[int(k)] = code_totals.get(int(k), 0) + int(n)
 
-            key = "start_run" if mode == "run" else "end_time"
-            ordered = df.sort_values(key)
+            hover = None
+            if mode == "run":
+                # By subrun as well as run: the band staircase below joins its
+                # points in order, and within a run the frame's own order is
+                # arbitrary.
+                ordered = df.sort_values(["start_run", "start_subrun"])
+                # "xpos" and not "_xpos": itertuples renames a column whose
+                # name is not a valid identifier, and _band_steps reads it by
+                # attribute.
+                ordered = ordered.assign(xpos=[
+                    _spread(r_, s_, bounds)
+                    for r_, s_ in zip(ordered["start_run"],
+                                      ordered["start_subrun"])])
+                ordered = ordered[ordered["xpos"].notna()]
+                key = "xpos"
+                # The axis carries a placement, so the hover has to carry the
+                # thing itself. Run and subrun as stored, which is what every
+                # other DQM view and dqmTool call them.
+                hover = [
+                    f"run {as_int(r_)}  subrun {as_int(s_)}<br>{metric} = {v:.6g}"
+                    for r_, s_, v in zip(ordered["start_run"],
+                                         ordered["start_subrun"],
+                                         ordered["valuex"])
+                ]
+            else:
+                key = "end_time"
+                ordered = df.sort_values(key)
+
+            if ordered.empty:
+                notes.append(f"{metric}: no placeable points")
+                specs.append(spec)
+                continue
+
+            spec.xticks = xticks
             # Colour by row so a panel matches the swatch beside its controls.
             spec.add_series(ordered[key], ordered["valuex"],
                             yerr=ordered["sigma"], label=metric,
                             color=PALETTE[index % len(PALETTE)],
-                            style="markers")
+                            style="markers", hover=hover)
 
             if "limits" in opts:
                 # Each panel has its own y axis, so its own band is readable
@@ -751,10 +860,21 @@ def register(app) -> None:
                     if lo:
                         # dqm.limits is populated independently of dqm.numbers,
                         # so a band may be absent even where measurements exist.
-                        spec.add_series(*zip(*lo), label="llimit",
-                                        color="#d62728", style="lines")
-                        spec.add_series(*zip(*hi), label="ulimit",
-                                        color="#d62728", style="lines")
+                        # The bands get hover text too wherever the points do,
+                        # or hovering one would show the placement that the
+                        # points' own hover exists to keep off the screen.
+                        lx, ly = zip(*lo)
+                        hx, hy = zip(*hi)
+                        spec.add_series(
+                            lx, ly, label="llimit", color="#d62728",
+                            style="lines",
+                            hover=([f"llimit = {v:.6g}" for v in ly]
+                                   if mode == "run" else None))
+                        spec.add_series(
+                            hx, hy, label="ulimit", color="#d62728",
+                            style="lines",
+                            hover=([f"ulimit = {v:.6g}" for v in hy]
+                                   if mode == "run" else None))
                 except Exception:
                     LOGGER.debug("no limits for sid=%s vid=%s", sid, vid,
                                  exc_info=True)
@@ -765,9 +885,12 @@ def register(app) -> None:
             f"{CODE_VALUES.get(k, k)}: {n}" for k, n in sorted(code_totals.items())
         )
         if mode == "run":
-            shown = sorted({int(x) for f in frames if not f.empty
-                            for x in f["start_run"].dropna()})
-            span = (f"runs {shown[0]} to {shown[-1]} ({len(shown)} runs)"
+            shown = sorted(bounds)
+            # Points, not runs: a run holds up to a few hundred files and the
+            # count of runs alone understates what is on the plot by two
+            # orders of magnitude.
+            span = (f"runs {shown[0]} to {shown[-1]} "
+                    f"({len(shown)} runs, {total} points)"
                     if shown else "no runs")
         else:
             lo = min(f["end_time"].min() for f in frames if not f.empty)
@@ -810,5 +933,9 @@ def register(app) -> None:
                 ],
             ]
         )
-        return (to_plotly_grid(specs, shared_x=True, titles=titles),
+        return (to_plotly_grid(specs, shared_x=True, titles=titles,
+                               # A unified box heads itself with the raw axis
+                               # number, which in run mode is the placement
+                               # the hover exists to hide.
+                               hovermode="closest" if mode == "run" else None),
                 status, links)
