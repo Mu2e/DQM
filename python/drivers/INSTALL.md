@@ -59,8 +59,9 @@ $EVAL/venv/bin/dqm-driver /path/to/my-drivers/valnightly-reco-limits.yaml --chec
 $EVAL/venv/bin/dqm-driver /path/to/my-drivers/valnightly-reco-trends.yaml --check
 ```
 
-The two `*.yaml` files beside this document are worked examples, not a
-deployment. Copy one to the driver's own working directory and set `workdir`
+The `*.yaml` files beside this document are worked examples, not a
+deployment: two for the always-available evaluators, and `crv-tranad.yaml`
+for the model-based one, which needs the `tranad` extra. Copy one to the driver's own working directory and set `workdir`
 (or let it default to that directory) before running it in earnest -- left
 where they are, a driver would write its state file and log into a git
 checkout.
