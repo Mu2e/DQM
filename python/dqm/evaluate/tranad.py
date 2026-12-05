@@ -84,6 +84,9 @@ class TranADEvaluator(Evaluator):
     algo = "tranad"
     subjects = ("tranad_outlier", "pca_outlier", "training_drift")
     lookback = 4  # replaced in configure() by what the chosen detectors need
+    # The window is the model's, not a preference: TranAD cannot score a point
+    # with fewer than n_window preceding ones, so a config may not lower it.
+    lookback_fixed = True
 
     def configure(self) -> None:
         # No model named: the packaged default (training/bundle.py, $MU2E_TRANAD_MODEL)

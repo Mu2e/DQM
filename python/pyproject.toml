@@ -75,9 +75,14 @@ evaluate = [
 # The tranad evaluator (dqm/evaluate/tranad.py): TranAD anomaly detection on
 # DQM timelines. The model, its training pipeline and torch come from
 # mu2e-tranad; the evaluator loads the bundles that pipeline saves.
+#
+# Pinned to a tag, not the default branch. The bundle layout is a contract
+# between the two repositories -- the training side writes it, tranad.py reads
+# it -- so an unpinned dependency lets a rebuild pick up a loader and a format
+# that were never tested together. Bump deliberately when adopting a retrain.
 tranad = [
   "mu2e-dqm[evaluate]",
-  "mu2e-tranad @ git+https://github.com/Mu2e/mu2e-tranad.git"
+  "mu2e-tranad @ git+https://github.com/Mu2e/mu2e-tranad.git@v1.0.0"
 ]
 # Finding files through metacat, and turning a Mu2e file name into a path.
 # mu2e-mdh is requested WITHOUT its [full] extra: that extra pins rucio and
