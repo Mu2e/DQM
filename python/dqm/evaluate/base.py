@@ -245,6 +245,15 @@ class Evaluator(ABC):
     #: will be empty.
     lookback: int = 0
 
+    #: True if `lookback` is a requirement of the algorithm rather than a
+    #: preference, so a config may not change it.  Set this when the value is
+    #: derived in configure() from something the algorithm cannot work
+    #: without -- a trained model's window, say.  A config that asks for less
+    #: would otherwise be obeyed, leaving the algorithm permanently short of
+    #: history: it would skip every point and report nothing, which looks
+    #: exactly like a clean source.  See dqm.evaluate.config.build_evaluator.
+    lookback_fixed: bool = False
+
     def __init__(self, config: str, sid: int, pars: Optional[Mapping[str, Any]] = None):
         if not self.algo:
             raise DqmConfigError(
