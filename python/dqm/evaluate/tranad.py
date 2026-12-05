@@ -15,7 +15,8 @@ dqm.evaluate for the same reason.
 
     algo:    tranad
     config:  crv-tranad-v1       # bump on every retrain: it is part of alarm identity
-    sid:     114                 # crvreco,kpp_crv,file,004-000
+    sid:     118                 # crvreco,kpp_crv,file,006-001 -- must be the
+                                 # version the model was trained on
     commit:  false               # report only until the findings have been reviewed
     max_points: 200
     min_time: 2026-11-04         # go-live date: don't alarm on the whole back history
@@ -57,6 +58,12 @@ which compares a metric with its own recent past rather than with the training d
 A point that lacks one of the bundle's features, or has one flagged by its producer,
 is skipped and the skip is logged; new metrics are ignored. When the metrics change,
 retrain and bump `config`, so the new model's alarms do not extend the old episodes.
+
+The sid and the model must agree on the source version, because a bundle's inputs
+are that version's metric names. The packaged crv_tranad_006-001.pkl against sid 118
+(006-001) finds all its inputs; against sid 114 (004-000) only 3 of 8 exist, so every
+point is skipped -- each skip logged, nothing reported, which reads like a clean
+source rather than a misconfiguration. drivers/crv-tranad.yaml is a worked example.
 """
 
 import json
