@@ -415,8 +415,10 @@ report mode too, so without a backup the period a report run has already
 consumed cannot be re-examined. Then set `commit: true` and run once by hand
 before letting cron have it.
 
-`drivers/INSTALL.md` has the cron lines, the systemd-free upgrade recipe and
-the per-driver working-directory rules.
+`drivers/INSTALL.md`, beside this file, has the cron lines, the upgrade
+recipe and the per-driver working-directory rules, with two worked example
+configs next to it. Those examples are not a deployment: copy one out before
+running it, or a driver writes its state into the checkout.
 
 ## dqm.web
 
