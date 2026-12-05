@@ -89,9 +89,13 @@ tranad = [
 # data-dispatcher, a heavy install this does not need. Everything used here is
 # in mdh_names, which the base install provides and which imports nothing
 # beyond the standard library -- see dqm/catalog.py.
+#
+# Pinned to a tag for the same reason as mu2e-tranad above: the path mdh
+# derives from a file name is a convention this package depends on, and
+# tracking a branch lets a rebuild change it without anyone choosing to.
 catalog = [
   "metacat>=3.40",
-  "mu2e-mdh @ git+https://github.com/Mu2e/mdh"
+  "mu2e-mdh @ git+https://github.com/Mu2e/mdh@v01_12_01"
 ]
 # Rendering: plotly for the browser, matplotlib+mplhep for report images.
 plot = [
