@@ -38,8 +38,8 @@ dqm.evaluate for the same reason.
 
 Subjects:
 
-    tranad_outlier   TranAD's reconstruction error for the point, from it and the
-                     n_window - 1 points before it, is above the trained threshold
+    tranad_outlier   TranAD's reconstruction error for the point, from the n_window
+                     points before it, is above the trained threshold
     pca_outlier      the PCA reconstruction error is above the trained threshold
                      (refused while the bundle's PCA keeps every component)
     training_drift   over the last drift_window points, some input's median has moved
@@ -61,9 +61,13 @@ retrain and bump `config`, so the new model's alarms do not extend the old episo
 
 The sid and the model must agree on the source version, because a bundle's inputs
 are that version's metric names. The packaged crv_tranad_006-001.pkl against sid 118
-(006-001) finds all its inputs; against sid 114 (004-000) only 3 of 8 exist, so every
-point is skipped -- each skip logged, nothing reported, which reads like a clean
-source rather than a misconfiguration. drivers/crv-tranad.yaml is a worked example.
+(006-001) finds all its inputs; against sid 114 (004-000) only 3 of 8 exist. Skipping
+would then pass every point as clean, so a bundle input that is not a metric of the
+source at all -- as opposed to one missing from a single point -- is a configuration
+error: the first point raises DqmConfigError, which the driver logs once, stopping
+the run short of the watermark and exiting nonzero. --check cannot see this, since
+the source's metric names are read only with the first new point.
+drivers/crv-tranad.yaml is a worked example.
 """
 
 import json
@@ -132,6 +136,7 @@ class TranADEvaluator(Evaluator):
         if self._scale <= 0 or self._top < 1:
             raise DqmConfigError("tranad: threshold_scale must be > 0 and top_causes >= 1")
 
+        self._source_checked = False
         self._model = None
         self.lookback = 0
         if "tranad" in self._detectors:
@@ -217,6 +222,30 @@ class TranADEvaluator(Evaluator):
             x.append(v)
             vids.append(vid)
         return np.asarray(x, dtype=float), vids, None
+
+    def _check_source(self, point: Point) -> None:
+        """
+        Raise if a model input is not a metric of the source at all. point.names is
+        every metric the source reports, not just this point's, so an input absent
+        from it is a wrong sid or a model trained on another version -- never a
+        measurement missing from one point, which _vector() skips.
+        """
+        inputs = set()
+        if "tranad" in self._detectors:
+            inputs.update(self._bundle["tranad"]["inputs"])
+        if "pca" in self._detectors:
+            inputs.update(self._bundle["pca"]["features"])
+        if "drift" in self._detectors:
+            inputs.update(self._drift_ref[0])
+        bases = {f[:-len(VALID_SUFFIX)] if f.endswith(VALID_SUFFIX) else f for f in inputs}
+        cols = self._columns(point)
+        absent = sorted(b for b in bases if b not in cols)
+        if absent:
+            raise DqmConfigError(
+                f"tranad: {len(absent)} of the model's {len(bases)} inputs are not metrics "
+                f"of sid={point.sid} ({', '.join(absent)}) -- the sid must be the source "
+                f"version the model was trained on ({self._bundle['source']})")
+        self._source_checked = True
 
     # -- detectors --------------------------------------------------------
 
@@ -324,6 +353,9 @@ class TranADEvaluator(Evaluator):
             # Without names nothing maps onto the trained features
             LOGGER.warning("%s: no metric names in the point -- skipping", point.label)
             return []
+        if not self._source_checked:
+            # Every point carries the source's full name map, so the first will do
+            self._check_source(point)
         findings = []
         if "tranad" in self._detectors:
             scored = self._tranad(point, history)

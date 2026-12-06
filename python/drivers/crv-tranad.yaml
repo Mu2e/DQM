@@ -28,9 +28,10 @@ config:  crv-tranad-006-001-v1
 # The sid and the model have to agree, and this pairing is not decoration.
 # The bundle's inputs are metric names from one source version: the packaged
 # crv_tranad_006-001.pkl was trained on 006-001, and sid 118 is that version.
-# Pointed at sid 114 (004-000) instead, only 3 of its 8 base inputs exist, so
-# _vector() finds nothing to fill and the evaluator skips every point --
-# logging each skip, but reporting nothing, which reads like a clean source.
+# Pointed at sid 114 (004-000) instead, only 3 of its 8 base inputs exist.
+# The evaluator treats that as a configuration error: the first new point
+# raises, naming the missing inputs, and the run stops with exit status 1
+# and the watermark unmoved. --check does not catch it; the first real run does.
 sid:     118
 
 # Report only. Flip to true once the findings have been reviewed -- and copy

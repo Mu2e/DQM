@@ -58,7 +58,7 @@ def _registry() -> Dict[str, type]:
         out[TrendsEvaluator.algo] = TrendsEvaluator
     except ImportError:
         pass
-    try:  # needs mu2e-tranad and torch: the tranad extra
+    try:  # needs mu2e-tranad, the tranad extra (torch only once a TranAD model is built)
         from dqm.evaluate.tranad import TranADEvaluator
 
         out[TranADEvaluator.algo] = TranADEvaluator
