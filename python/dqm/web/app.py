@@ -7,8 +7,8 @@ directly on the same server, so a rendered report figure is just another URL
 served by this process.
 
 Everything users do with DQM lives here as a tab: timelines from the database,
-histogram overlays from ROOT files, and alarm episodes. One install, one
-service, one place to look.
+histogram overlays from ROOT files, alarm episodes, and the reports agents
+file in agentlog. One install, one service, one place to look.
 
 Tab content is built lazily, the first time a tab is opened -- a tab nobody
 opens costs nothing, which matters because the histogram tab reads files and
@@ -17,9 +17,9 @@ hidden, so switching away and back preserves everything the user set up.
 `suppress_callback_exceptions` is required for that: callbacks reference
 components that do not exist until their tab has first been shown.
 
-Component ids are prefixed per tab (`timeline-`, `hist-`, `alarm-`) because
-one Dash app has one id namespace -- three tabs that each independently wanted
-an id called "graph" would silently collide.
+Component ids are prefixed per tab (`timeline-`, `hist-`, `alarm-`,
+`report-`) because one Dash app has one id namespace -- two tabs that each
+independently wanted an id called "graph" would silently collide.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ except ImportError as exc:  # pragma: no cover - dependency error path
 from dqm import __version__
 from dqm.web import alarms as alarms_tab
 from dqm.web import histogram as hist_tab
+from dqm.web import reports as reports_tab
 from dqm.web import timeline as timeline_tab
 
 LOGGER = logging.getLogger("dqm.web")
@@ -51,6 +52,7 @@ TABS = {
     "timeline": ("Timelines", timeline_tab),
     "histogram": ("Histograms", hist_tab),
     "alarms": ("Alarms", alarms_tab),
+    "reports": ("Reports", reports_tab),
 }
 
 
