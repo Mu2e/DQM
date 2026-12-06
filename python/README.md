@@ -56,7 +56,8 @@ dqm/
   catalog.py    find files via metacat; file name -> path via mdh
   web/          the single Dash application
                   app.py     the Dash/Flask app, one tab per activity
-                  timeline/  histogram/  alarms/   (tab modules)
+                  timeline/  histogram/  alarms/  reports/   (tab modules)
+                  agentlog.py  read-only queries for the Reports tab
                   routes.py  Flask routes for static image export
   writer/       write the database, by driving dqmTool             [planned]
   extract/      histograms -> metrics -> writer                    [planned]
@@ -423,7 +424,8 @@ running it, or a driver writes its state into the checkout.
 ## dqm.web
 
 The application: one Dash app with a tab per activity -- timelines from the
-database, histogram overlays from ROOT files, and alarm episodes. Dash is
+database, histogram overlays from ROOT files, alarm episodes, and the reports
+agents have filed in agentlog. Dash is
 built on Flask, so `dqm.web.app.server` is a real Flask application; that is
 what lets the static-image export routes live in the same process as the
 interactive UI.
@@ -453,6 +455,54 @@ verdict then grades the data against it. A line under the plot always names
 the file, the source, the run and the declaration it came from. That matters
 more than the overlay: a reference is not rigorously maintained, and the wrong
 one drawn silently is worse than none.
+
+### The Reports tab
+
+A browser for agentlog (Mu2e/aitools, `mcp/agentlog`), the append-only log
+agents file their investigations in. The newest reports are listed down the
+left and the selected one is shown in full on the right: its body, what it is
+about, and the trail of corrections and comments around it. The tab opens
+filtered to reports tagged `dqm`, with the newest of them already open. Above
+the list are a full-text search (websearch syntax: words, `"a phrase"`,
+`-excluded`, `or`), a tags box (comma-separated, any of them matches; empty
+for every report) and the severities to show.
+
+A corrected report is not hidden -- agentlog never hides one -- but it is
+marked `corrected` in the list and opens with a link to what corrected it.
+
+It reads the agentlog Postgres tables directly (`dqm.web.agentlog`), with the
+same queries as the MCP's `list_reports` and `get_report`, rather than going
+through the MCP: that is an agent interface, with a bearer token and JSON
+shaped for a model. The session is opened `default_transaction_read_only`, so
+the database refuses a write whatever the role may do -- which matters, because
+the obvious role to reuse is the MCP's, and that one holds INSERT. Better still
+is a role granted SELECT alone on the agentlog schema.
+
+Configuration is the environment of the service:
+
+| Variable | Default | |
+|---|---|---|
+| `DQM_WEB_AGENTLOG_DB_HOST` | — | Postgres host. Required |
+| `DQM_WEB_AGENTLOG_DB_PORT` | — | Postgres port. Required |
+| `DQM_WEB_AGENTLOG_DB_NAME` | — | database. Required |
+| `DQM_WEB_AGENTLOG_DB_SCHEMA` | `agentlog` | |
+| `PGGSSENCMODE` | `require` | as for agentlog-mcp: the database offers GSSAPI encryption, so a plain-text fallback is never wanted |
+| `KRB5CCNAME` | _(system default)_ | the Kerberos ticket the connection logs in with |
+
+With the three required ones unset the tab says so and every other tab works
+as before. Authentication is Kerberos: the account running the service needs a
+ticket the database accepts, kept renewed. A `systemd --user` unit does not
+inherit `KRB5CCNAME` from a login shell, so when a renewal job keeps a
+non-default cache, pin it in the unit -- otherwise the service reads the
+default cache, which expires, and the tab starts failing a day after a restart
+with a GSSAPI error. The tab adds that advice to any error that looks like
+Kerberos.
+
+Mind who can see it. The rest of the app shows detector data; this tab shows
+whatever agents wrote, to anyone who can reach the page -- every report, since
+the tag filter is a default and not a restriction. agentlog's own README asks
+for an authentication story before a browser-facing display; behind a proxy
+with SSO, that story is the proxy's. Do not serve this app without one.
 
 ### Install and run
 
@@ -576,6 +626,11 @@ Environment=MPLCONFIGDIR=/var/tmp/dqm-web-mpl
 Environment=METACAT_SERVER_URL=https://metacat.fnal.gov:9443/mu2e_meta_prod/app
 # Only needed when binding something other than loopback -- see above.
 # Environment=DQM_WEB_ALLOW=131.225.111.176,131.225.111.177
+# The Reports tab -- see "The Reports tab" above. Without these it says so.
+# Environment=DQM_WEB_AGENTLOG_DB_HOST=...
+# Environment=DQM_WEB_AGENTLOG_DB_PORT=...
+# Environment=DQM_WEB_AGENTLOG_DB_NAME=...
+# Environment=KRB5CCNAME=FILE:/tmp/krb5cc_<uid>_auto
 ExecStart=/path/to/dqm-web/bin/gunicorn --bind 127.0.0.1:8100 --workers 4 \
     --timeout 120 dqm.web.app:server
 Restart=on-failure
