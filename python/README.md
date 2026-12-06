@@ -22,8 +22,10 @@ than a minimal one:
 | `fit` | lmfit | fitting histograms here rather than reading a stored fit |
 | `plot` | plotly, matplotlib, mplhep | figures, interactive and static |
 | `catalog` | metacat, mu2e-mdh | finding files by dataset, name → path |
+| `evaluate` | PyYAML | the driver and the `limits`/`trends` evaluators |
+| `tranad` | `evaluate` + mu2e-tranad, torch | the `tranad` evaluator as well |
 | `web` | all the above + dash, gunicorn | the Dash application |
-| `all` | everything | a development checkout |
+| `all` | everything but `tranad` | a development checkout |
 
 The whole lot is about 500 MB and installs in seconds — all pip wheels, no
 cvmfs, no spack, no compilation.
@@ -58,7 +60,12 @@ dqm/
                   routes.py  Flask routes for static image export
   writer/       write the database, by driving dqmTool             [planned]
   extract/      histograms -> metrics -> writer                    [planned]
-  evaluate/     driver, evaluators, and alarm findings             [planned]
+  evaluate/     driver, evaluators, and alarm findings
+                  base.py     the driver-evaluator contract
+                  driver.py   the loop, the commits, the log
+                  limits.py   is each metric inside its band?
+                  trends.py   has each metric moved, against its own past?
+                  tranad.py   is a point anomalous to a trained model?
 ```
 
 ## Why one distribution
@@ -325,6 +332,93 @@ plotly installed, and the app does not need matplotlib unless it exports.
 A fit whose formula cannot be reconstructed still contributes its parameters
 to the annotation box — only the curve is omitted, and the histograms still
 draw.
+
+## dqm.evaluate
+
+The driver and the evaluators: one driver runs one evaluator over the points
+that have appeared since it last looked, and commits whatever it finds. A cron
+entry per evaluator, each with its own working directory, config file and log.
+
+Startup and keepup are not modes. A driver with no state file starts at the
+beginning and walks forward `max_points` at a time; once caught up, each
+invocation finds the handful of points that arrived since. The flow from one to
+the other needs no decision and no switch.
+
+### Install
+
+```bash
+EVAL=/path/to/dqm-eval/<ref>
+uv venv $EVAL/venv
+uv pip install --python $EVAL/venv/bin/python \
+  "mu2e-dqm[evaluate] @ git+https://github.com/Mu2e/DQM@<ref>#subdirectory=python"
+```
+
+About 2 seconds and 115 MB — roughly a fifth of the `web` extra, because
+`evaluate` adds only PyYAML on top of the reader. Confirmed absent: plotly,
+dash, uproot.
+
+For the `tranad` evaluator as well, use that extra instead:
+
+```bash
+uv pip install --python $EVAL/venv/bin/python \
+  "mu2e-dqm[tranad] @ git+https://github.com/Mu2e/DQM@<ref>#subdirectory=python"
+```
+
+`tranad` arrived after v2.1.8, so `<ref>` has to be a release containing it.
+That extra pulls `mu2e-tranad` and, through it, torch — substantially larger than
+the other extras, so check the size before putting it on a shared area. Without
+it the other evaluators are unaffected: `tranad` is simply absent from the
+registry and a tranad config is refused with `unknown algo 'tranad'`.
+
+Verify before wiring anything up. `--check` validates the YAML, builds the
+evaluator — loading the model, for tranad — and exits without touching the
+database:
+
+```bash
+$EVAL/venv/bin/dqm-driver /path/to/config.yaml --check
+# OK: limits/valnightly-reco-0 sid=5 [report] ready (lookback=0, workdir=...)
+```
+
+### dqmTool is needed only to commit
+
+The driver writes alarms by shelling out to `dqmTool`, so **commit mode needs
+the Muse environment**; the venv alone is not enough. Report mode needs
+nothing beyond the venv, since reads go over Query Engine.
+
+A wrapper is the tidy way, cron having no login shell:
+
+```bash
+#!/bin/bash
+set -e
+source /cvmfs/mu2e.opensciencegrid.org/setupmu2e-art.sh
+muse setup DataJob
+exec env -u PYTHONPATH $EVAL/venv/bin/dqm-driver "$1"
+```
+
+`env -u PYTHONPATH` is not optional: `muse setup` exports a `PYTHONPATH` that
+points the venv at spack's numpy, and every `dqm` import then fails with
+numpy's misleading "do not import from its source directory" message. It is an
+ABI mismatch, not a directory problem.
+
+If `dqmTool` is missing the driver fails safely — it logs
+`dqmTool is not on PATH -- cannot commit`, leaves the watermark alone so the
+unreported finding is re-examined next run, and exits non-zero.
+
+Commit mode also needs a Kerberos ticket, because `dqmTool` writes over a
+direct database connection rather than through Query Engine.
+
+### Going live
+
+Both the configs shipped under `drivers/` are `commit: false`. To enable
+writing: **copy `driver-state.json` aside first** — the watermark advances in
+report mode too, so without a backup the period a report run has already
+consumed cannot be re-examined. Then set `commit: true` and run once by hand
+before letting cron have it.
+
+`drivers/INSTALL.md`, beside this file, has the cron lines, the upgrade
+recipe and the per-driver working-directory rules, with two worked example
+configs next to it. Those examples are not a deployment: copy one out before
+running it, or a driver writes its state into the checkout.
 
 ## dqm.web
 

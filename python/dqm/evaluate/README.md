@@ -10,6 +10,46 @@ The contract is in [`base.py`](base.py); read its module docstring first. The
 two shipped evaluators are the worked examples: [`limits.py`](limits.py) with
 no history, [`trends.py`](trends.py) with a lookback window.
 
+## A venv to work in
+
+Three small edits to this package, so an editable install from a checkout is
+what you want -- the code you are editing is the code that runs:
+
+```bash
+uv venv ~/dqm-dev
+uv pip install --python ~/dqm-dev/bin/python -e /path/to/DQM/python[evaluate]
+~/dqm-dev/bin/dqm-driver --help
+```
+
+`[evaluate]` is the driver and the shipped evaluators: the reader plus PyYAML,
+about 2 seconds and ~115 MB, with no plotly, dash or uproot. Add `[web]`
+instead if you also want to look at the result in the display, or `[tranad]`
+for the model-based evaluator, which pulls torch and is much larger.
+
+Run the suite the same way; nothing in it touches the database:
+
+```bash
+cd /path/to/DQM/python && ~/dqm-dev/bin/python -m pytest tests -q
+# 62 passed, 7 skipped      <- the rest need [web]; see below
+```
+
+With `[evaluate]` the driver and evaluator tests run; the ones needing hist,
+plotly or dash skip themselves. Install `[web]` as well and the whole suite is
+177. Either is enough while writing an evaluator: the driver tests are the ones
+covering the contract you are implementing against.
+
+Reading is all a developer needs. Writing alarms needs `dqmTool` on `PATH`
+from a Muse build and a Kerberos ticket, which is why step 6 below is two dry
+runs before step 7 turns `commit` on. If a Muse setup is in the same shell,
+`unset PYTHONPATH` before using the venv -- muse points it at spack's numpy
+and every `dqm` import then fails with a message about numpy source
+directories that has nothing to do with the cause.
+
+For deploying one of these rather than writing one, see
+[`../../drivers/INSTALL.md`](../../drivers/INSTALL.md), which has the tagged
+install, the cron wrapper and the upgrade recipe, with two worked configs
+beside it.
+
 ## The checklist
 
 1. Choose the `algo` name and the subject vocabulary.
