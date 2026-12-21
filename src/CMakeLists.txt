@@ -1,12 +1,18 @@
 cet_make_library(
   SOURCE
+  DqmCause.cc
+  DqmInterval.cc
+  DqmLimit.cc
   DqmMetrics.cc
   DqmMetrics_cal.cc
   DqmMetrics_crv.cc
   DqmMetrics_str.cc
   DqmMetrics_trk.cc
   DqmMetrics_stm.cc
+  DqmNumber.cc
+  DqmSource.cc
   DqmTool.cc
+  DqmValue.cc
 
   LIBRARIES PUBLIC
   Offline::DbService
