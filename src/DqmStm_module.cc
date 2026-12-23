@@ -281,7 +281,7 @@ void DqmStm::fitHPGeCrystalBall() {
             box->SetTextSize(0);
             box->SetBorderSize(1);
             box->AddText(Form("#mu = %.2f ADC", displayPtr->GetParameter(1)));
-            box->AddText(Form("#sigma = %.2f ADC", displayPtr->GetParameter(2)));
+            box->AddText(Form("#sigma = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
             box->AddText(Form("#chi^{2}/NDF = %.1f / %d", displayPtr->GetChisquare(), displayPtr->GetNDF()));
             _rawADCHPGe->GetListOfFunctions()->Add(box);
         }
@@ -330,8 +330,8 @@ void DqmStm::fitLaBrGaussian() {
 
 // Fit Peaks
 void DqmStm::fitHPGe662() {
-    // No background term because HPGe is in lead shileding
-    // 662 peak does not have sufficient bin count surronding it for an estimate
+    // No background term because HPGe is in lead shielding
+    // 662 peak does not have sufficient bin count surrounding it for an estimate
     const double hpgeSlope     = _conf.HPGeSlope();
     const double hpgeIntercept = _conf.HPGeIntercept();
     auto* axis = _ph662HPGe->GetXaxis();
@@ -467,6 +467,7 @@ void DqmStm::fitLaBrDoublePeak() {
     const double mu2 = (1468.0 - labrIntercept) / labrSlope;
 
     // starting sigmas 
+    // The 0.3% resolution comes from 
     const double sigma1 = 0.03 * 1436.0 / (2.355 * std::abs(labrSlope));
     const double sigma2 = 0.03 * 1468.0 / (2.355 * std::abs(labrSlope));
 
@@ -757,7 +758,7 @@ void DqmStm::analyze(const art::Event& event) {
     }
 
     if (!_conf.zsLaBrTag().empty()) {
-    auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsLaBrTag());
+        auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsLaBrTag());
         for (const auto& mu2e_evt : *zsDigiHandle) {
             const auto& zsDigis = mu2e_evt.second;
             _zsDigisPerEwtLaBr->Fill(zsDigis.size());
