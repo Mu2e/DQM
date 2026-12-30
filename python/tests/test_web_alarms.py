@@ -86,6 +86,20 @@ def load(app, monkeypatch):
     return call
 
 
+@pytest.fixture
+def load_line(app, monkeypatch):
+    """The status line under the table, which carries the timezone note."""
+    key = next(k for k in app.callback_map if "alarm-table.children" in k)
+    fn = app.callback_map[key]["callback"].__wrapped__
+
+    def call(episodes=None, status="", opts=None):
+        monkeypatch.setattr(alarms, "reader", lambda: FakeReader(episodes))
+        _table, line = fn(status, opts or [], 0)
+        return " ".join(str(c.children) for c in line.children)
+
+    return call
+
+
 def _styles(table, column, prop):
     """{cell value: style property} for one column's conditional styles."""
     out = {}
@@ -183,3 +197,54 @@ def test_the_text_colours_are_darker_than_the_background_palette(load):
     for lvl, text in alarms.LEVEL_TEXT_COLORS.items():
         assert luma(text) < luma(alarms.LEVEL_COLORS[lvl])
         assert luma(text) < 160  # legible against white
+
+
+# -- timezone ----------------------------------------------------------------
+
+def test_times_are_shown_in_central(load):
+    """The stored instant is UTC; the column a shifter reads is Central.
+
+    Every fixture stamp is 12:00 UTC, which is 06:00 in Central standard time.
+    Read as UTC on a page where every other clock -- the ECL, the keepup logs,
+    the run database -- is Central, a six-hour error looks like a plausible
+    time and gets believed.
+    """
+    rows = {r["aid"]: r for r in load().data}
+    assert rows[1]["ctime"] == "2026-11-01 06:00"
+    assert rows[1]["mtime"] == "2026-11-01 06:00"
+
+
+def test_the_page_says_which_zone_it_means(load_line):
+    """A bare wall-clock is ambiguous, so the zone is stated once per page
+    rather than suffixed onto every row."""
+    assert "Central" in load_line()
+
+
+def test_converting_for_display_keeps_the_instant_and_the_awareness():
+    """to_display_tz may only relabel, never move a timestamp.
+
+    dqm.bands resolves which limit covers a point by comparing timestamps, so
+    a display conversion that dropped the offset would shift that comparison
+    by six hours and silently pick the wrong band.
+    """
+    from dqm.web.common import to_display_tz
+
+    utc = pd.to_datetime(pd.Series(["2026-12-29T22:55:31Z",
+                                    "2026-06-15T04:00:00Z"]), utc=True)
+    out = to_display_tz(utc)
+    assert (out == utc).all()
+    assert out.dt.tz is not None
+    # Both sides of the DST boundary, from one tz-aware source.
+    assert list(out.dt.strftime("%Y-%m-%d %H:%M")) == ["2026-12-29 16:55",
+                                                       "2026-06-14 23:00"]
+
+
+def test_a_naive_timestamp_is_taken_as_utc():
+    """What the database stores, so a column that arrives without a zone must
+    not be read as though it were already local."""
+    from dqm.web.common import to_display_tz
+
+    naive = pd.to_datetime(pd.Series(["2026-12-29T22:55:31"]))
+    assert naive.dt.tz is None
+    out = to_display_tz(naive)
+    assert list(out.dt.strftime("%Y-%m-%d %H:%M")) == ["2026-12-29 16:55"]

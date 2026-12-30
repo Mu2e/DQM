@@ -187,3 +187,15 @@ def test_mode_change_keeps_a_blank_window(page):
     page.user_sets("timeline-mode.value", "run")
     assert page.props[WINDOW] == ""
     assert page.props["timeline-window-label.children"] == timeline.MODES["run"]["label"]
+
+
+# -- timezone ----------------------------------------------------------------
+
+def test_the_time_axis_names_its_zone_and_the_run_axis_does_not():
+    """Plotly renders a datetime in its series' own zone and offers no tick
+    format to label, so the zone has to be stated in the axis title -- and
+    only where there is a clock to qualify."""
+    from dqm.web.common import DISPLAY_TZ_LABEL
+
+    assert DISPLAY_TZ_LABEL in timeline.MODES["time"]["axis"]
+    assert DISPLAY_TZ_LABEL not in timeline.MODES["run"]["axis"]

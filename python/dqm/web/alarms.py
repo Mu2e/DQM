@@ -18,8 +18,9 @@ from dash import Input, Output, dash_table, dcc, html
 
 from dqm.schema import ALARM_LEVEL_NAMES as LEVEL_NAMES
 from dqm.schema import ALARM_STATUSES
-from dqm.web.common import (ID, REFRESH_MS, card, drawn_stamp, error_box,
-                            kv_table, reader, row)
+from dqm.web.common import (DISPLAY_TZ, DISPLAY_TZ_NOTE, ID, REFRESH_MS, card,
+                            drawn_stamp, error_box, kv_table, reader, row,
+                            to_display_tz)
 
 LOGGER = logging.getLogger("dqm.web.alarms")
 
@@ -165,6 +166,14 @@ def _cause_rows(aid: int):
                     sub = getattr(x, "start_subrun", None)
                     where[int(x.iid)] = f"run {int(run)}:{int(sub or 0)}"
                 else:
+                    # Reached only by a day-aggregation source, whose nightly
+                    # runs at 00:01 Central -- stamped 05:01 or 06:01 UTC as
+                    # daylight saving moves.  The day boundary is therefore
+                    # already Central and both zones name the same date, so
+                    # this is rendered as stored.  Converting would also put
+                    # the year-1 stamp that stands for "no time" out of the
+                    # range strftime accepts, and the except below would then
+                    # cost every label in the batch, not just that one.
                     t = getattr(x, "start_time", None)
                     where[int(x.iid)] = (f"{t:%Y-%m-%d}" if t is not None and t == t
                                          else f"iid {int(x.iid)}")
@@ -226,8 +235,8 @@ def register(app) -> None:
         if df.empty:
             return "", html.Div([
                 error_box("No alarm episodes match.", kind="info"),
-                html.Span(drawn_stamp(), style={"color": "#888",
-                                                "fontSize": "0.8rem"}),
+                html.Span(drawn_stamp(DISPLAY_TZ), style={"color": "#888",
+                                                          "fontSize": "0.8rem"}),
             ])
 
         # Decorate with the source each episode concerns -- an sid alone is
@@ -255,8 +264,11 @@ def register(app) -> None:
                                  ascending=[True, False, False])
                     .drop(columns="_rank"))
 
+        # Sorted above on the real timestamps, so the rows stay in true
+        # chronological order even through the repeated hour when the clocks
+        # go back and two different instants print the same wall-clock.
         for col in ("ctime", "mtime"):
-            show[col] = show[col].dt.strftime("%Y-%m-%d %H:%M")
+            show[col] = to_display_tz(show[col]).dt.strftime("%Y-%m-%d %H:%M")
 
         table = dash_table.DataTable(
             id=ID(PREFIX, "dt"),
@@ -294,7 +306,8 @@ def register(app) -> None:
         line = html.Div([
             html.Span(f"{len(df)} episode(s); select one to see its causes",
                       style={"color": "#555"}),
-            html.Span("  |  " + drawn_stamp(), style={"color": "#888"}),
+            html.Span(f"  |  {DISPLAY_TZ_NOTE}", style={"color": "#555"}),
+            html.Span("  |  " + drawn_stamp(DISPLAY_TZ), style={"color": "#888"}),
         ])
         return table, line
 
