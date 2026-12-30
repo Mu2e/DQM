@@ -14,7 +14,9 @@ LOGGER = logging.getLogger("dqm.web.common")
 __all__ = ["ID", "reader", "card", "row", "error_box", "kv_table",
            "values_for_source", "runs_for_source", "runs_for_metric",
            "has_run_structure", "REFRESH_MS", "drawn_stamp",
-           "source_reports", "clear_caches"]
+           "source_reports", "clear_caches",
+           "DISPLAY_TZ", "DISPLAY_TZ_LABEL", "DISPLAY_TZ_NOTE",
+           "to_display_tz"]
 
 # How often an auto-refresh tick fires, in milliseconds. Shared by the tabs
 # that offer one, so they do not drift apart. Ten minutes suits what actually
@@ -24,16 +26,63 @@ __all__ = ["ID", "reader", "card", "row", "error_box", "kv_table",
 REFRESH_MS = 10 * 60 * 1000
 
 
-def drawn_stamp() -> str:
-    """"drawn HH:MM:SS UTC", for the end of a status line.
+# The zone every displayed instant is shown in.  The hardware, the shifters,
+# the ECL and the keepup logs are all Central, so a bare UTC wall-clock on a
+# page invites being read as local and lands six hours out.
+#
+# ONLY INSTANTS CONVERT.  A validity boundary -- the interval a dqm.limits or
+# dqm.golden row hangs on -- is a declaration about a day rather than a moment
+# in it, and is committed at 00:00 UTC.  Converting one turns "in force from
+# the 26th" into "2026-12-25 18:00" and reads as a band that started a day
+# early, so those are rendered as stored, as a bare date, with no zone.
+#
+# Measurement intervals are instants and do convert, day-aggregation ones
+# included: the nightly runs at 00:01 Central, so its stamp is 05:01 or 06:01
+# UTC as daylight saving moves, and both zones already name the same day.
+DISPLAY_TZ = "America/Chicago"
+
+# Stated once per page rather than per row: the offset is a property of the
+# display, and a suffix on every timestamp is noise for the whole year bar the
+# repeated hour when the clocks go back.
+DISPLAY_TZ_LABEL = "US/Central"
+DISPLAY_TZ_NOTE = f"times are {DISPLAY_TZ_LABEL}"
+
+
+def to_display_tz(series):
+    """A datetime Series moved to DISPLAY_TZ, ready to format.
+
+    The result stays tz-aware, so it still compares correctly against anything
+    read from the database -- dqm.bands resolves which limit covers a point by
+    comparing timestamps, and a naive local one would silently shift that by
+    the offset.  Both plot renderers format a datetime in its own zone, so
+    converting here is also what moves a time axis off UTC.
+
+    A tz-naive input is taken as UTC, which is what the database stores.
+    """
+    if getattr(series.dt, "tz", None) is None:
+        return series.dt.tz_localize("UTC").dt.tz_convert(DISPLAY_TZ)
+    return series.dt.tz_convert(DISPLAY_TZ)
+
+
+def drawn_stamp(tz: Optional[str] = None) -> str:
+    """"drawn HH:MM:SS <zone>", for the end of a status line.
 
     Without it there is no way to tell a working auto-refresh from a stalled
     one: a refresh that returns the same rows looks exactly like no refresh.
-    UTC, to match the timestamps in the data.
+
+    Defaults to UTC to match a page whose own timestamps are still UTC; pass
+    DISPLAY_TZ on a page that has moved, so the stamp agrees with the rows
+    above it.
     """
     import datetime as dt
 
-    return "drawn " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M:%S UTC")
+    if tz is None:
+        return "drawn " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M:%S UTC")
+
+    from zoneinfo import ZoneInfo
+
+    now = dt.datetime.now(ZoneInfo(tz))
+    return "drawn " + now.strftime("%H:%M:%S %Z")
 
 _READER: Optional[DqmReader] = None
 

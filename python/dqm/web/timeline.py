@@ -38,9 +38,10 @@ from dqm.bands import as_int, in_force, newest_first
 from dqm.plot import PlotSpec, to_plotly_grid
 from dqm.plot.spec import PALETTE
 from dqm.schema import CODE_VALUES
-from dqm.web.common import (ID, REFRESH_MS, card, drawn_stamp, error_box,
-                            has_run_structure, reader, row, runs_for_metric,
-                            source_reports, values_for_source)
+from dqm.web.common import (DISPLAY_TZ, DISPLAY_TZ_LABEL, ID, REFRESH_MS, card,
+                            drawn_stamp, error_box, has_run_structure, reader,
+                            row, runs_for_metric, source_reports,
+                            to_display_tz, values_for_source)
 from dqm.web.dashboards import load_dashboards, resolve_series
 
 LOGGER = logging.getLogger("dqm.web.timeline")
@@ -69,8 +70,11 @@ MAX_DAYS = 20000
 MAX_RUNS = 100000
 
 MODES = {
+    # The zone rides on the axis label rather than the status line: it belongs
+    # beside the numbers it qualifies, and in run mode there is nothing to
+    # qualify.
     "time": {"label": "Days", "default": DEFAULT_DAYS, "unit": "days",
-             "axis": "interval end", "blank": "all time"},
+             "axis": f"interval end ({DISPLAY_TZ_LABEL})", "blank": "all time"},
     "run": {"label": "Runs", "default": DEFAULT_RUNS, "unit": "runs",
             "axis": "run", "blank": "all runs"},
 }
@@ -835,6 +839,12 @@ def register(app) -> None:
             else:
                 key = "end_time"
                 ordered = df.sort_values(key)
+                # Both renderers format a datetime in whatever zone its own
+                # series carries, so this is what moves the axis and the hover
+                # off UTC -- there is no tick format to label instead.  The
+                # result stays tz-aware, so _band_steps below still resolves
+                # each point against the band that actually judged it.
+                ordered = ordered.assign(**{key: to_display_tz(ordered[key])})
 
             if ordered.empty:
                 notes.append(f"{metric}: no placeable points")
@@ -893,8 +903,13 @@ def register(app) -> None:
                     f"({len(shown)} runs, {total} points)"
                     if shown else "no runs")
         else:
+            # Taken from the frames rather than the converted copies, so these
+            # need converting too -- otherwise the span names a different day
+            # from the axis for anything in the first six hours of a UTC day.
             lo = min(f["end_time"].min() for f in frames if not f.empty)
             hi = max(f["end_time"].max() for f in frames if not f.empty)
+            lo = lo.tz_convert(DISPLAY_TZ)
+            hi = hi.tz_convert(DISPLAY_TZ)
             span = f"{lo:%Y-%m-%d} to {hi:%Y-%m-%d}"
         if window is None:
             notes.append(f"showing {MODES[mode]['blank']}")
@@ -912,8 +927,10 @@ def register(app) -> None:
                 # When the plot was drawn.  Without it there is no way to tell
                 # a working auto-refresh from a stalled one, since a refresh
                 # that returns the same data looks exactly like no refresh.
-                # UTC, to match the time axis.
-                html.Span("  |  " + drawn_stamp(), style={"color": "#888"}),
+                # Central in both modes: it is a wall clock for whoever is
+                # looking, not a position on the x axis.
+                html.Span("  |  " + drawn_stamp(DISPLAY_TZ),
+                          style={"color": "#888"}),
             ]
         )
 
