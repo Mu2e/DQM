@@ -1,9 +1,9 @@
 //
-// analyzer module producing DQM histograms for Stm subsystem
+// Analyzer module producing DQM histograms for STM subsystem
 //
 //
 
-
+// Includes
 #include "art/Framework/Core/EDAnalyzer.h"
 #include "art/Framework/Core/ModuleMacros.h"
 #include "art/Framework/Principal/Event.h"
@@ -11,38 +11,40 @@
 
 #include "Offline/RecoDataProducts/inc/STMWaveformDigi.hh"
 #include "Offline/RecoDataProducts/inc/STMFragmentSummary.hh"
-#include "Offline/DataProducts/inc/STMChannel.hh" 
-#include "Offline/Mu2eUtilities/inc/STMUtils.hh"
-#include "Offline/ProditionsService/inc/ProditionsHandle.hh"
 #include "Offline/RecoDataProducts/inc/STMPHDigi.hh"
-#include "Offline/STMConditions/inc/STMEnergyCalib.hh"
 
-#include "TH1F.h"
-
+#include "TH2D.h"
+#include "TH1D.h"
+#include "TF1.h"
+#include "TFitResult.h"
+#include "TPaveText.h"
+#include "TGaxis.h"
 #include <string>
 #include <vector>
 
-namespace mu2e {
+namespace mu2e
+{
 
-class DqmStm : public art::EDAnalyzer {
+class DqmStm : public art::EDAnalyzer
+{
  public:
-  struct Config {
+  struct Config
+  {
     using Name = fhicl::Name;
     using Comment = fhicl::Comment;
     //For now using explciit tags
-    fhicl::Atom<art::InputTag> rawHPGeTag{Name("rawHPGeTag"), Comment("StmWaveform rawHPGe Collection"), art::InputTag()};
-    fhicl::Atom<art::InputTag> rawLaBrTag{Name("rawLaBrTag"), Comment("StmWaveform rawLaBr Collection"), art::InputTag()};
-    fhicl::Atom<art::InputTag> zsHPGeTag{Name("zsHPGeTag"), Comment("StmWaveform zsHPGe Collection"), art::InputTag()}; 
-    fhicl::Atom<art::InputTag> zsLaBrTag{Name("zsLaBrTag"), Comment("StmWaveform zsLaBr Collection"), art::InputTag()};
-    fhicl::Atom<art::InputTag> phHPGeTag{Name("phHPGeTag"), Comment("StmDigi phHPge Collection"), art::InputTag()};
-    fhicl::Atom<art::InputTag> phLaBrTag{Name("phLaBrTag"), Comment("StmDigi phLaBr Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> rawHPGeTag{Name("rawHPGeTag"), Comment("STMWaveform rawHPGe Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> rawLaBrTag{Name("rawLaBrTag"), Comment("STMWaveform rawLaBr Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> zsHPGeTag{Name("zsHPGeTag"), Comment("STMWaveform zsHPGe Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> zsLaBrTag{Name("zsLaBrTag"), Comment("STMWaveform zsLaBr Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> phHPGeTag{Name("phHPGeTag"), Comment("STMDigi phHPge Collection"), art::InputTag()};
+    fhicl::Atom<art::InputTag> phLaBrTag{Name("phLaBrTag"), Comment("STMDigi phLaBr Collection"), art::InputTag()};
     fhicl::Atom<art::InputTag> HPGefragSummaryTag{Name("HPGefragSummaryTag"), Comment("STM HPGe fragment summary collection"), art::InputTag()};
     fhicl::Atom<art::InputTag> LaBrfragSummaryTag{Name("LaBrfragSummaryTag"), Comment("STM LaBr fragment summary collection"), art::InputTag()};
-
-    //For later use
-    fhicl::Atom<art::InputTag> stmDigisTag{Name("digiTag"), Comment("STM Digi Collection"), art::InputTag()};
-    fhicl::Atom<art::InputTag> stmPHDigisTag{Name("stmPHDigisTag"), Comment("Input Tag fo STMPHDigiCollection"), art::InputTag()};
-    // fhicl::Atom<art::InputTag> recoTag{Name("recoTag"), Comment("STMRecoPulses Collection"), art::InputTag()};
+    fhicl::Atom<double>        HPGeSlope{Name("HPGeSlope"), Comment("HPGe Calibration Slope")};
+    fhicl::Atom<double>        HPGeIntercept{Name("HPGeIntercept"), Comment("HPGe Calibration Intercept")};
+    fhicl::Atom<double>        LaBrSlope{Name("LaBrSlope"), Comment("LaBr Calibration Slope")};
+    fhicl::Atom<double>        LaBrIntercept{Name("LaBrIntercept"), Comment("LaBr Calibration Intercept")}; 
   };
   typedef art::EDAnalyzer::Table<Config> Parameters;
 
@@ -50,283 +52,822 @@ class DqmStm : public art::EDAnalyzer {
   virtual ~DqmStm() {}
 
   virtual void beginJob();
-  virtual void endJob(){};
+  virtual void endJob();
   virtual void analyze(const art::Event& e);
 
 private:
   Config _conf;
+  // Initialize Histograms
+  // ---------------------
 
-  //Version number tracked
-  TH1D* _hVer;
-  // Container and Inner Frag Counts
-  TH1D* _hNContainerFrags;
-  TH1D* _hNTotalInnerFrags;
+  // Version Number
+  TH1D* _hVer{};
 
-  //Raw
-  TH1D* _hNRAWHPGe; //Raw Waveform size
-  TH1D* _hNRAWLaBr;
-  TH1D* _hNGoodRawHPGeInnerFrags;
-  TH1D* _hNGoodRawLaBrInnerFrags;
-  TH1D* _hNZeroRawHPGeInnerFrags;
-  TH1D* _hNZeroRawLaBrInnerFrags;
-  TH1D* _hNEmptyRawHPGeInnerFrags;
-  TH1D* _hNEmptyRawLaBrInnerFrags;
-  TH1D* _hRawHPGeADC;
-  TH1D* _hRawLaBrADC;
-
-  //ZS
-  TH1D* _hNZSHPGe; //ZS Waveform size 
-  TH1D* _hNZSLaBr;
-  TH1D* _hNGoodZSHPGeInnerFrags;
-  TH1D* _hNGoodZSLaBrInnerFrags;
-  TH1D* _hNZeroZSHPGeInnerFrags;
-  TH1D* _hNZeroZSLaBrInnerFrags;
-  TH1D* _hNEmptyZSHPGeInnerFrags;
-  TH1D* _hNEmptyZSLaBrInnerFrags;
-  TH1D* _hZSHPGeADC;
-  TH1D* _hZSLaBrADC;
-
-  // PH digis
-  // TH1D* _hNPHHPGeInnerFrags;
-  // TH1D* _hNPHLaBrInnerFrags;
-  TH1D* _hNPHHPGe; //Number of pulse heights for HPGe
-  TH1D* _hPulseHeightHPGe; //Pulse Heigt of HPGe
-  TH1D* _hNPHLaBr; //Number of pulse heights for LaBr                                                          
-  TH1D* _hPulseHeightLaBr; //Pulse Heigt of LaBr
-  TH1D* _hNGoodPHHPGeInnerFrags;
-  TH1D* _hNGoodPHLaBrInnerFrags;
-  TH1D* _hNZeroPHHPGeInnerFrags;
-  TH1D* _hNZeroPHLaBrInnerFrags;
-  TH1D* _hNEmptyPHHPGeInnerFrags;
-  TH1D* _hNEmptyPHLaBrInnerFrags;
+  // Unpacking Related Histograms
+  TH1D* _hNContainerFragsHPGe{};
+  TH1D* _hNTotalInnerFragsHPGe{};
+  TH1D* _hNContainerFragsLaBr{};
+  TH1D* _hNTotalInnerFragsLaBr{};
   
+  // Summary status 
+  TH2D* _fragStatusHPGe{};
+  TH2D* _fragStatusLaBr{};
+
+  // Raw Waveforms 
+  TH1D* _rawDigisPerEwtHPGe{};
+  TH1D* _rawDigisPerEwtLaBr{};
+  TH1D* _rawADCHPGe{};
+  TH1D* _rawADCLaBr{};
+
+  // ZS Waveforms (in dev)
+  TH1D* _zsDigisPerEwtHPGe{};
+  TH1D* _zsDigisPerEwtLaBr{};
+  TH1D* _zsADCHPGe{};
+  TH1D* _zsADCLaBr{};
+
+  // PH-Spectra 
+  TH1D* _phDigisPerEwtHPGe{};
+  TH1D* _phDigisPerEwtLaBr{};
+  TH1D* _phSpectrumHPGe{};
+  TH1D* _phSpectrumLaBr{};
+
+  // Source dependent plots
+  TH1D* _ph344HPGe{};
+  TH1D* _ph662HPGe{};
+
+  TH1D* _ph662LaBr{};
+  TH1D* _ph344LaBr{};
+  TH1D* _ph138La{}; // This should always be present, regardless of source
+
+  // TODO: Implement Beam On Monitoring
+  // TODO: Implement subrun-level monitoring
+
+  // Helper Functions Def.
+  // ---------------------
+
+  // Fragment Helpers
+  void configureFragmentStatus(TH2D* hist);
+  void fillFragmentStatus(TH2D* hist, const STMFragmentSummary& summary);
+
+  // Raw Waveform Helpers
+  void fitHPGeCrystalBall();
+  void fitLaBrGaussian();
+
+  // Pulse-Height Helpers
+  void zoomIntoExpectedPeak(TH1D& plot, const TH1D& phSpectrum, double energyPeak, double slope, double intercept, double expResolution);
+  void zoomInto138LaPeaks(double slope, double intercept, double expResolution);
+
+  void fitHPGe662();
+  void fitLaBr344();
+  void fitLaBrDoublePeak();
+
+  // Extra
+  void addEnergyAxis(TH1D& hist, double slope, double intercept);
+
 };
-/*****************************/
-  // configrues fcl to local variables
-  //Will come back to simplify this with channel name
+
+// Configures fcl to local variables
+// ---------------------------------
 DqmStm::DqmStm(const Parameters& conf) : art::EDAnalyzer(conf), _conf(conf()) {
-  // STMDigisFromFragments writes the waveform and pulse-height digis as
-  // maps, with one entry per STM event (event window) in the art event
-  mayConsume<STMPHDigiCollectionMap>(_conf.phHPGeTag()); //reads PH from the art file given in fcl
+  mayConsume<STMPHDigiCollectionMap>(_conf.phHPGeTag());
   mayConsume<STMPHDigiCollectionMap>(_conf.phLaBrTag());
+
   mayConsume<STMWaveformDigiCollectionMap>(_conf.rawHPGeTag());
   mayConsume<STMWaveformDigiCollectionMap>(_conf.rawLaBrTag());
+
   mayConsume<STMWaveformDigiCollectionMap>(_conf.zsHPGeTag());
   mayConsume<STMWaveformDigiCollectionMap>(_conf.zsLaBrTag());
+  
   mayConsume<STMFragmentSummaryCollection>(_conf.HPGefragSummaryTag());
   mayConsume<STMFragmentSummaryCollection>(_conf.LaBrfragSummaryTag());
-  //mayConsume<STMFragmentSummaryCollection>(_conf.stmPHDigisTag);
-  //Will add more in time such as raw, zs, frag count etc. 
 }
 
-/*****************************************/
-  // makes the hist -> working with _hNPH and _hPulseHeights
-void DqmStm::beginJob() {
-  art::ServiceHandle<art::TFileService> tfs;
-  
-  _hVer = tfs->make<TH1D>("Ver", "Version Number", 101, -0.5, 100.00);
+// Can these functions go in another file?
+// Helper functions
+// ----------------
+void DqmStm::configureFragmentStatus(TH2D* hist) {
+    // X axis: fragment status
+    hist->GetXaxis()->SetBinLabel(1, "Good");
+    hist->GetXaxis()->SetBinLabel(2, "Zero"); 
+    hist->GetXaxis()->SetBinLabel(3, "Empty"); 
 
-  //histograms
-  if (!_conf.rawHPGeTag().empty()){
-    _hNRAWHPGe = tfs->make<TH1D>("NRawWaveformDigisHPGe", "N RAW HPGe WaveformDigis;Number of Raw WF Digis;Entries", 250, -0.5, 500.5);
-    _hRawHPGeADC = tfs->make<TH1D>("RawADCHPGe","Raw HPGe ADC in Waveform;ADC;Samples", 500,-500.0,500.0); 
-  }
+    // Y axis: STM data stage
+    hist->GetYaxis()->SetBinLabel(1, "Raw");
+    hist->GetYaxis()->SetBinLabel(2, "ZS");
+    hist->GetYaxis()->SetBinLabel(3, "PH");
 
-  if (!_conf.rawLaBrTag().empty()){
-    _hNRAWLaBr = tfs->make<TH1D>("NRawWaveformDigisLaBr", "N RAW LaBr WaveformDigis;Number of Raw WF Digis:Entries", 250, -0.5, 500.5);
-     _hRawLaBrADC = tfs->make<TH1D>("RawADCLaBr","Raw LaBr ADC in Waveform;ADC;Samples", 500,-500.0,500.0);
-  }
+    hist->GetZaxis()->SetTitle("Fragment Count");
+    // "Entries" is not especially useful for a histogram filled
+    // using fragment counts as weights
+    hist->SetStats(false);
+    hist->SetOption("COLZ TEXT");
 
-  if (!_conf.zsHPGeTag().empty()){
-    _hNZSHPGe = tfs->make<TH1D>("NZSWaveformDigisHPGe", "N ZS HPGe WaveformDigis;Number of ZS WF Digis;Entries", 250, -0.5, 500.5);
-    _hZSHPGeADC = tfs->make<TH1D>("ZSADCHPGe","ZS HPGe ADC in Waveform;ADC;Samples", 500,-500.0,500.0);
-  }
+    // Add another one of these later on 
+}
 
-  if (!_conf.zsLaBrTag().empty()){
-    _hNZSLaBr = tfs->make<TH1D>("NZSWaveformDigisLaBr", "N ZS LaBr WaveformDigis;Number of ZS WF Digis;Entries", 250, -0.5, 500.5);
-    _hZSLaBrADC = tfs->make<TH1D>("ZSADCLaBr","ZS LaBr ADC in Waveform;ADC;Samples", 500,-500.0,500.0);
-  }
+void DqmStm::fillFragmentStatus(TH2D* hist, const STMFragmentSummary& summary) {
+    // Raw
+    hist->Fill(1, 1, summary.nGoodRawFrags());
+    hist->Fill(2, 1, summary.nZeroRawFrags());
+    hist->Fill(3, 1, summary.nEmptyRawFrags());
 
-  if (!_conf.phHPGeTag().empty()){
-    _hNPHHPGe = tfs->make<TH1D>("NPHDigisHPGe", "N PH HPGe Digis;Number of Pulse Heiht Digis: Entries", 20, -0.5, 30.5);
-    _hPulseHeightHPGe = tfs->make<TH1D>("PulseHeightHPGe", "STM HPGe Pulse Height;Pulse Height;Entries", 1000, 0.0, 10000.0);
-  }
+    // ZS
+    hist->Fill(1, 2, summary.nGoodZSFrags());
+    hist->Fill(2, 2, summary.nZeroZSFrags());
+    hist->Fill(3, 2, summary.nEmptyZSFrags());
 
-  if (!_conf.phLaBrTag().empty()){
-    _hNPHLaBr = tfs->make<TH1D>("NPHDigisLaBr", "N PH LaBr Digis;Number of Pulse Height Digis;Entries", 20, -0.5, 30.5);
-    _hPulseHeightLaBr = tfs->make<TH1D>("PulseHeightLaBr", "STM LaBr Pulse Height;Pulse Height;Entries", 1000, 0.0, 10000.0);
-  }
+    // PH
+    hist->Fill(1, 3, summary.nGoodPHFrags());
+    hist->Fill(2, 3, summary.nZeroPHFrags());
+    hist->Fill(3, 3, summary.nEmptyPHFrags());
+}
 
-  if (!_conf.HPGefragSummaryTag().empty()){
-    _hNContainerFrags = tfs->make<TH1D>("NContainerFrags",
-					"N STM Container Fragments;Number of Container Frags;Events",
-					4,-0.5,4);
-    _hNTotalInnerFrags = tfs->make<TH1D>("NTotalInnerFrags",
-					 "N STM Inner Fragments;Number of Inner Frags;Events",
-					 200,-0.5,2000.5);
+void DqmStm::addEnergyAxis(TH1D& hist, double slope, double intercept) {
+    // Get high and low bin from hist
+    auto* axis = hist.GetXaxis();
+    const double adcLow = axis->GetBinLowEdge(axis->GetFirst());
+    const double adcHigh = axis->GetBinUpEdge(axis->GetLast());
+
+    // Turn ADC to energy
+    const double energyLow = slope * adcLow + intercept;
+    const double energyHigh = slope * adcHigh + intercept;
+
+    const double yMax = hist.GetMaximum() * 1.15; // this sets space between tallest bin and upper axis
+    if (yMax <= 0) return;
+
+    hist.SetMaximum(yMax);
+
+    // Create the seconday axis
+    auto* energyAxis = new TGaxis(adcLow, yMax,
+                                  adcHigh, yMax,
+                                  energyLow,
+                                  energyHigh,
+                                  510,
+                                  "-");
+    energyAxis->SetTitle("Energy [keV]");
+    energyAxis->SetTitleSize(0.035);
+    energyAxis->SetLabelSize(0.03);
+    energyAxis->SetTitleOffset(1.0);
+
+    // Add axis to the histogram
+    hist.GetListOfFunctions()->Add(energyAxis);
+}
+
+// Used to zoom into an expected energy peak - general format
+void DqmStm::zoomIntoExpectedPeak(TH1D& plot, const TH1D& phSpectrum,double energyPeak, double slope, double intercept,
+                                  double expResolution) {
+    plot.Add(&phSpectrum);
+
+    // E = intercept + slope * ADC ; Peak in Energy -> Peak in ADC
+    const double adcPeak = (energyPeak - intercept) / slope;
+
+    // Expected Resoluion varies
+    const double sigmaE   = expResolution * energyPeak / 2.355; 
+    const double sigmaADC = sigmaE / std::abs(slope);
+
+    // This is the window around the peak
+    plot.GetXaxis()->SetRangeUser(adcPeak - 12 * sigmaADC,
+                                  adcPeak + 12 * sigmaADC);
+}
+
+// Used to zoom into intrinsict radioactive peaks in LaBr detector
+void DqmStm::zoomInto138LaPeaks(const double slope, const double intercept, double expResolution) {
+    _ph138La->Add(_phSpectrumLaBr);
+    const double energyPeak1 = 1436.0;
+    const double energyPeak2 = 1468.0;
+
+    const double adcPeak1 = (energyPeak1 - intercept) / slope;
+    const double adcPeak2 = (energyPeak2 - intercept) / slope;
+
+    const double sigmaE1 = expResolution * energyPeak1 / 2.355;
+    const double sigmaE2 = expResolution * energyPeak2 / 2.355;
+
+    const double sigmaADC1 = sigmaE1 / std::abs(slope);
+    const double sigmaADC2 = sigmaE2 / std::abs(slope);
+
+    _ph138La->GetXaxis()->SetRangeUser(
+      adcPeak1 - 12 * sigmaADC1,
+      adcPeak2 + 12 * sigmaADC2  
+    );
+}
+
+void DqmStm::fitHPGeCrystalBall() {
+    // Use the tallest bin as the initial baseline estimate.
+    const int peakBin = _rawADCHPGe->GetMaximumBin();
+    const double mu0 = _rawADCHPGe->GetBinCenter(peakBin);
+    const double height0 = _rawADCHPGe->GetBinContent(peakBin);
+
+    // Include more of the low-ADC side so the fit can see the tail.
+    TF1 baseline("hpgeRawBaseline", "crystalball", mu0 - 200.0, mu0 + 100.0);
+
+    // Parameters: height, mean, sigma, alpha (tail onset), n (tail exponent).
+    baseline.SetParameters(height0, mu0, 20.0, 1.5, 3.0);
+    baseline.SetParLimits(2, 0.5, 100.0);  // Positive Gaussian width, in ADC
+    baseline.SetParLimits(3, 0.1, 10.0);   // Positive alpha selects a left tail
+    baseline.SetParLimits(4, 1.01, 50.0);
+
+    auto result = _rawADCHPGe->Fit(&baseline, "QRS0");
+
+    if (int(result) == 0 && result->IsValid()) {
+        // Should open the histogram while avoiding creating another root canvas
+        if (auto* displayPtr = _rawADCHPGe->GetFunction("hpgeRawBaseline")) { // Seeing if you can get a pointer to fitted function
+            displayPtr->ResetBit(TF1::kNotDraw);
+            _rawADCHPGe->SetStats(false);
+            // Upper left leaves the peak visible on the right of your plot.
+            auto* box = new TPaveText(0.12, 0.74, 0.43, 0.89, "NDC");
+            box->SetFillColor(kWhite);
+            box->SetTextAlign(12);
+            box->SetTextFont(42);
+            box->SetTextSize(0);
+            box->SetBorderSize(1);
+            box->AddText(Form("#mu = %.2f ADC", displayPtr->GetParameter(1)));
+            box->AddText(Form("#sigma = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
+            box->AddText(Form("#chi^{2}/NDF = %.1f / %d", displayPtr->GetChisquare(), displayPtr->GetNDF()));
+            _rawADCHPGe->GetListOfFunctions()->Add(box);
+        }
+    }
+
+}
+
+void DqmStm::fitLaBrGaussian() {
+    const int peakBin = _rawADCLaBr->GetMaximumBin();
+    const double mu0 = _rawADCLaBr->GetBinCenter(peakBin);
+    const double height0 = _rawADCLaBr->GetBinContent(peakBin);
+    const double sigma0 = _rawADCLaBr->GetStdDev();
+    if (height0 > 0 && sigma0 > 0) {
+        TF1 core("labrBaseLineCore", "gaus", mu0 - 2*sigma0, mu0 + 2*sigma0);
+        core.SetParNames("Amplitude", "Baseline", "Noise");
+        core.SetParameters(height0,mu0,sigma0);
+
+        auto first = _rawADCLaBr->Fit(&core, "BQRSN0");  // N: don't store the trial fit 
+
+        if (int(first) == 0 && first->IsValid()) {
+            const double mu1 = core.GetParameter(1);
+            const double sigma1 = std::abs(core.GetParameter(2));
+
+            core.SetRange(mu1 - 3*sigma1, mu1 + 3*sigma1);
+            auto finalFit = _rawADCLaBr->Fit(&core, "BQRS0");
+            if (int(finalFit) == 0 && finalFit->IsValid()) {
+                // Should allow the fit to be displayed when opening the histogram
+                if (auto* displayPtr = _rawADCLaBr->GetFunction("labrBaseLineCore")) {
+                    displayPtr->ResetBit(TF1::kNotDraw);
+                    _rawADCLaBr->SetStats(false);
+                    auto* box = new TPaveText(0.12,0.74,0.43,0.89, "NDC");
+                    box->SetFillColor(kWhite);
+                    box->SetTextAlign(12);
+                    box->SetTextFont(42);
+                    box->SetTextSize(0);
+                    box->SetBorderSize(1);
+                    box->AddText(Form("#mu  = %.2f ADC", displayPtr->GetParameter(1)));
+                    box->AddText(Form("#sigma = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
+                    box->AddText(Form("#chi^{2}/NDF = %.1f / %d", displayPtr->GetChisquare(), displayPtr->GetNDF()));
+                    _rawADCLaBr->GetListOfFunctions()->Add(box);
+                }
+            }
+        }
+    }
+}
+
+// Fit Peaks
+void DqmStm::fitHPGe662() {
+    // No background term because HPGe is in lead shielding
+    // 662 peak does not have sufficient bin count surrounding it for an estimate
+    const double hpgeSlope     = _conf.HPGeSlope();
+    const double hpgeIntercept = _conf.HPGeIntercept();
+    auto* axis = _ph662HPGe->GetXaxis();
+    const int firstBin = axis->GetFirst();
+    const int lastBin = axis->GetLast();
     
-    _hNGoodRawHPGeInnerFrags = tfs->make<TH1D>("NGoodRawHPGeInnerFrags",
-					       "N Good Raw HPGE Inner Frags; Number of Inner Frags;Events",
-					       200,-10.5, 250.5);
-    _hNGoodZSHPGeInnerFrags = tfs->make<TH1D>("NGoodZSHPGeInnerFrags",
-					      "N Good ZS HPGE Inner Frags; Number of Inner Frags;Events",
-					      200,-10.5, 250.5);
-    _hNGoodPHHPGeInnerFrags = tfs->make<TH1D>("NGoodPHHPGeInnerFrags",
-					      "N Good PH HPGE Inner Frags; Number of Inner Frags;Events",
-					      200,-10.5,250.5);
-    _hNZeroRawHPGeInnerFrags = tfs->make<TH1D>("NZeroRawHPGeInnerFrags",
-					       "N Zero Raw HPGE Inner Frags; Number of Inner Frags;Events",
-					       200,-10.5,250.5);
-    _hNZeroZSHPGeInnerFrags = tfs->make<TH1D>("NZeroZSHPGeInnerFrags",
-					      "N ZS HPGE Inner Frags; Number of Inner Frags;Events",
-					      200,-10.5,250.5);   
-    _hNZeroPHHPGeInnerFrags = tfs->make<TH1D>("NZeroPHHPGeInnerFrags",
-					      "N PH HPGE Inner Frags; Number of Inner Frags;Events",
-					      200,-10.5,250.5);   
-    _hNEmptyRawHPGeInnerFrags = tfs->make<TH1D>("NEmptyRawHPGeInnerFrags",
-						"N Raw HPGE Inner Frags; Number of Inner Frags;Events ",
-						200,-10.5,250.5);
-    _hNEmptyZSHPGeInnerFrags = tfs->make<TH1D>("NEmptyZSHPGeInnerFrags",
-					      "N ZS HPGE Inner Frags; Number of Inner Frags;Events",
-					       200,-10.5,250.5);   
-    _hNEmptyPHHPGeInnerFrags = tfs->make<TH1D>("NEmptyPHHPGeInnerFrags",
-					      "N PH HPGE Inner Frags; Number of Inner Frags;Events",
-					      200,-10.5,250.5);   
-  }
+    // Fit Gauss
+    TF1 peak("hpge662Gaussian", "gaus", axis->GetBinLowEdge(firstBin), axis->GetBinUpEdge(lastBin));
+    auto trial = _ph662HPGe->Fit(&peak,"QRS0");
 
-  if (!_conf.LaBrfragSummaryTag().empty()){
-    _hNGoodRawLaBrInnerFrags = tfs->make<TH1D>("NGoodRawLaBrInnerFrags",
-					       "N Raw LaBr Inner Frags; Number of Inner Frags;Events",
-					       200, -10.5, 250.5);
-    _hNGoodZSLaBrInnerFrags = tfs->make<TH1D>("NGoodZSLaBrInnerFrags",
-					      "N ZS LaBr Inner Frags; Number of Inner Frags;Events",
-					      200, -10.5, 250.5);
-    _hNGoodPHLaBrInnerFrags = tfs->make<TH1D>("NGoodPHLaBrInnerFrags",
-					      "N PH LaBr Inner Frags; Number of Inner Frags;Events",
-					      200, -10.5, 250.5);
-    _hNZeroRawLaBrInnerFrags = tfs->make<TH1D>("NZeroRawLaBrInnerFrags",
-                                               "N Zero Raw LaBr Inner Frags; Number of Inner Frags;Events",
-                                               200, -10.5, 250.5);
-    _hNZeroZSLaBrInnerFrags = tfs->make<TH1D>("NZeroZSLaBrInnerFrags",
-                                              "N Zero ZS LaBr Inner Frags; Number of Inner Frags;Events",
-                                              200, -10.5, 250.5);
-    _hNZeroPHLaBrInnerFrags = tfs->make<TH1D>("NZeroPHLaBrInnerFrags",
-                                              "N Zero PH LaBr Inner Frags; Number of Inner Frags;Events",
-                                              200, -10.5, 250.5);
-    _hNEmptyRawLaBrInnerFrags = tfs->make<TH1D>("NEmptyRawLaBrInnerFrags",
-                                                "N Empty Raw LaBr Inner Frags; Number of Inner Frags;Events ",
-                                                200, -10.5, 250.5);
-    _hNEmptyZSLaBrInnerFrags = tfs->make<TH1D>("NEmptyZSLaBrInnerFrags",
-                                              "N Empty ZS LaBr Inner Frags; Number of Inner Frags;Events",
-                                               200, -10.5, 250.5);
-    _hNEmptyPHLaBrInnerFrags = tfs->make<TH1D>("NEmptyPHLaBrInnerFrags",
-                                              "N Empty PH LaBr Inner Frags; Number of Inner Frags;Events",
-                                              200, -10.5, 250.5);
-  }
+    // This validates whether a fit was succesful
+    // In the future we need a way to determine if the fit is physically significant -> actual peak vs noise
+    if (int(trial) == 0 && trial->IsValid()) {
+        const double mu    = peak.GetParameter(1);
+        const double sigma = std::abs(peak.GetParameter(2));
+        const double low   = mu - 3.0 * sigma;
+        const double high  = mu + 3.0 * sigma;
+
+        // Match the notebook: include a bin when its center is inside the window.
+        double gross = 0.0;
+        for (int bin = firstBin; bin <= lastBin; ++bin) {
+            const double adc = axis->GetBinCenter(bin);
+            if (low <= adc && adc <= high) {
+                gross += _ph662HPGe->GetBinContent(bin);
+            }
+        }
+
+        // Convert the measured width to keV before calculating energy resolution.
+        const double fwhmKeV = 2.355 * sigma * std::abs(hpgeSlope);
+        const double energyKeV = hpgeSlope * mu + hpgeIntercept;
+        const double resolutionPct = 100.0 * fwhmKeV / energyKeV;
+
+        // Display the function
+        if (auto* displayPtr = _ph662HPGe->GetFunction("hpge662Gaussian")) {
+            displayPtr->ResetBit(TF1::kNotDraw);
+            _ph662HPGe->SetStats(false);
+            auto* box = new TPaveText(0.57, 0.53, 0.88, 0.89, "NDC");
+            box->SetFillColor(kWhite);
+            box->SetTextAlign(12);
+            box->SetTextFont(42);
+            box->SetTextSize(0);
+            box->SetBorderSize(1);
+            box->AddText(Form("#mu = %.2f ADC", displayPtr->GetParameter(1)));
+            box->AddText(Form("#sigma = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
+            box->AddText(Form("FWHM = %.2f keV (%.2f%%)", fwhmKeV, resolutionPct));
+            box->AddText(Form("#chi^{2}/NDF = %.1f / %d", displayPtr->GetChisquare(), displayPtr->GetNDF()));
+            box->AddText(Form("Window = %.1f to %.1f ADC", low, high));
+            box->AddText(Form("Gross = %.0f pulses", gross));
+            _ph662HPGe->GetListOfFunctions()->Add(box);
+        }
+    }
+
+}
+
+void DqmStm::fitLaBr344() {
+    const double labrSlope     = _conf.LaBrSlope();
+    const double labrIntercept = _conf.LaBrIntercept();
+
+    auto* axis = _ph344LaBr->GetXaxis();
+    const int firstBin = axis->GetFirst();
+    const int lastBin = axis->GetLast();
+
+    // Fit Gauss with linear background
+    TF1 peak("labr344Peak", "gaus(0) + pol1(3)", axis->GetBinLowEdge(firstBin), axis->GetBinUpEdge(lastBin));
+    peak.SetParameters(39.0,975.0,18.0,64.0,0.0); // An initial guess -> can be improved
+    auto trial = _ph344LaBr->Fit(&peak, "QRS0");
+
+    if (int(trial) == 0 && trial->IsValid()) {
+        const double mu = peak.GetParameter(1);
+        const double sigma = std::abs(peak.GetParameter(2));
+
+        auto* background = new TF1("labr344Background", "pol1", peak.GetXmin(), peak.GetXmax());
+        background->SetParameters(peak.GetParameter(3),  // fitted intercept
+                                  peak.GetParameter(4)); // fitted slope
+        background->SetLineColor(kBlack);
+        background->SetLineStyle(2);  // dashed
+        _ph344LaBr->GetListOfFunctions()->Add(background);
+
+        // Find counts
+        double gross = 0.0;
+        double estimatedBackground = 0.0;
+        const double lowIntLim  = mu - 3 * sigma;
+        const double highIntLim = mu + 3 * sigma;
+
+        for (int bin = firstBin ; bin <= lastBin ; ++bin) {
+            const double adc = _ph344LaBr->GetBinCenter(bin);
+            if (adc < lowIntLim || highIntLim < adc) continue; // make sure its within 3 sigma window
+            gross += _ph344LaBr->GetBinContent(bin);
+            estimatedBackground += background->Eval(adc);
+        }
+        const double net = gross - estimatedBackground;
+        const double fwhmKeV = 2.355 * sigma * std::abs(labrSlope);
+        const double energyKeV = labrSlope * mu + labrIntercept;
+        const double resolutionPct = 100.0 * fwhmKeV / energyKeV;
+
+        // Display the fit
+        if (auto* displayPtr = _ph344LaBr->GetFunction("labr344Peak")) {
+            displayPtr->ResetBit(TF1::kNotDraw);
+
+            _ph344LaBr->SetStats(false);
+            auto* box = new TPaveText(0.12, 0.53, 0.43, 0.89, "NDC");
+            box->SetFillColor(kWhite);
+            box->SetTextAlign(12);
+            box->SetTextFont(42);
+            box->SetTextSize(0);
+            box->SetBorderSize(1);
+            box->AddText(Form("#mu = %.2f ADC", displayPtr->GetParameter(1)));
+            box->AddText(Form("#sigma = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
+            box->AddText(Form("FWHM = %.2f keV (%.2f%%)", fwhmKeV, resolutionPct));
+            box->AddText(Form("#chi^{2}/NDF = %.1f / %d", displayPtr->GetChisquare(), displayPtr->GetNDF()));
+            box->AddText(Form("Window = %.1f to %.1f ADC", lowIntLim, highIntLim));
+            box->AddText(Form("Gross = %.0f pulses", gross));
+            box->AddText(Form("Est. background = %.1f pulses", estimatedBackground));
+            box->AddText(Form("Net = %.1f pulses", net));
+            _ph344LaBr->GetListOfFunctions()->Add(box);
+        }
+    }
+
+}
+
+void DqmStm::fitLaBrDoublePeak() {
+    const double labrSlope     = _conf.LaBrSlope();
+    const double labrIntercept = _conf.LaBrIntercept();
+    auto* axis = _ph138La->GetXaxis();
+    const int firstBin = axis->GetFirst();
+    const int lastBin  = axis->GetLast();
+    const double fitlow = axis->GetBinLowEdge(axis->GetFirst());
+    const double fitHigh = axis->GetBinUpEdge(axis->GetLast());
+    TF1 doublet("labr138doublet", "gaus(0) + gaus(3) + pol1(6)", fitlow,fitHigh);
+            
+    // Starting centroids
+    const double mu1 = (1436.0 - labrIntercept) / labrSlope;
+    const double mu2 = (1468.0 - labrIntercept) / labrSlope;
+
+    // starting sigmas 
+    // The 0.3% resolution comes from 
+    const double sigma1 = 0.03 * 1436.0 / (2.355 * std::abs(labrSlope));
+    const double sigma2 = 0.03 * 1468.0 / (2.355 * std::abs(labrSlope));
+
+    const double bkg0 = 0.5 * (_ph138La->GetBinContent(axis->GetFirst()) + _ph138La->GetBinContent(axis->GetLast()));
+
+    const double height1 = _ph138La->GetBinContent(axis->FindBin(mu1)) - bkg0;
+    const double height2 = _ph138La->GetBinContent(axis->FindBin(mu2)) - bkg0;
+
+    doublet.SetParameters(height1,mu1,sigma1,  // 0,1,2 : First Gausian Results
+                          height2,mu2,sigma2,  // 3,4,5 : Second Gaussian Results
+                          bkg0, 0.0);          // 6, 7 : Intercept and slope
+    auto doubleFit = _ph138La->Fit(&doublet, "QRS0");
+    if (int(doubleFit) == 0 && doubleFit->IsValid()) {
+        auto *background = new TF1("labr138background", "pol1", doublet.GetXmin(), doublet.GetXmax());
+        background->SetParameters(doublet.GetParameter(6), doublet.GetParameter(7));
+        background->SetLineColor(kBlack);
+        background->SetLineStyle(2);
+        _ph138La->GetListOfFunctions()->Add(background);
+
+        // Find gross and net counts
+        double gross = 0.0;
+        double estimatedBackground = 0.0;
+        const double lowIntLim = doublet.GetParameter(1) - 3 * std::abs(doublet.GetParameter(2));
+        const double highIntLim = doublet.GetParameter(4) + 3 * std::abs(doublet.GetParameter(5));
+        for (int bin = firstBin; bin <= lastBin; ++bin) {
+            const double adc = _ph138La->GetBinCenter(bin);
+            if (adc < lowIntLim || highIntLim < adc) continue;
+            gross += _ph138La->GetBinContent(bin);
+            estimatedBackground += background->Eval(adc);
+        }
+        const double net = gross - estimatedBackground;
+
+        // Display Results
+        if (auto* displayPtr = _ph138La->GetFunction("labr138doublet")) {
+            displayPtr->ResetBit(TF1::kNotDraw);
+            _ph138La->SetStats(false);
+            auto* box = new TPaveText(0.62,0.48,0.89,0.89,"NDC");
+            box->SetFillColor(kWhite);
+            box->SetTextAlign(12);
+            box->SetTextFont(42);
+            box->SetTextSize(0);
+            box->SetBorderSize(1);
+            box->AddText(Form("#mu 1 = %.2f ADC", displayPtr->GetParameter(1)));
+            box->AddText(Form("#sigma 1 = %.2f ADC", std::abs(displayPtr->GetParameter(2))));
+            box->AddText(Form("#mu 2 = %.2f ADC", displayPtr->GetParameter(4)));
+            box->AddText(Form("#sigma 2 = %.2f ADC",std::abs(displayPtr->GetParameter(5))));
+            box->AddText(Form("#chi^{2}/NDF = %.1f/ %1d", displayPtr->GetChisquare(),doublet.GetNDF()));
+            box->AddText(Form("Gross = %0.f pulses", gross));
+            box->AddText(Form("Est. Background = %.1f pulses", estimatedBackground));
+            box->AddText(Form("Net = %.1f pulses", net));
+            _ph138La->GetListOfFunctions()->Add(box);
+        
+        }
+    }
+}
+
+// Initialize the Histograms
+// -------------------------
+void DqmStm::beginJob() {
+    art::ServiceHandle<art::TFileService> tfs;
+
+    // Histogram update version
+    _hVer = tfs->make<TH1D>("Ver", "Version Number", 100, 0, 100);
+
+    // Need to find a way to run these if we are only saving ph digis and frag summaries
+    if (!_conf.rawHPGeTag().empty()){
+        _rawDigisPerEwtHPGe = tfs->make<TH1D>(
+            "RawDigisPerEwtHPGe",
+            "HPGe Raw Digis per EWT;Raw Waveform Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _rawADCHPGe = tfs->make<TH1D>(
+            "RawADCHPGe",
+            "HPGe Raw ADC;ADC;Samples",
+            2000, -1500, 500
+        );
+    }
+
+    if (!_conf.rawLaBrTag().empty()){
+        _rawDigisPerEwtLaBr = tfs->make<TH1D>(
+            "RawDigisPerEwtLaBr",
+            "LaBr Raw Digis per EWT;Raw Waveform Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _rawADCLaBr = tfs->make<TH1D>(
+            "RawADCLaBr",
+            "LaBr Raw ADC;ADC;Samples",
+            2000, -1500, 500
+        );
+    }
+
+    // Can be potentially used to match up wit ph?
+    if (!_conf.zsHPGeTag().empty()){
+        _zsDigisPerEwtHPGe = tfs->make<TH1D>(
+            "ZSDigisPerEwtHPGe",
+            "HPGe ZS Digis per EWT;ZS Waveform Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _zsADCHPGe = tfs->make<TH1D>(
+            "ZSADCHPGe",
+            "HPGe ZS ADC;ADC;Samples",
+            600, -500, 100
+        );
+    }
+
+    if (!_conf.zsLaBrTag().empty()) {
+        _zsDigisPerEwtLaBr = tfs->make<TH1D>(
+            "ZSDigisPerEwtLaBr",
+            "LaBr ZS Digis per EWT;ZS Waveform Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _zsADCLaBr = tfs->make<TH1D>(
+            "ZSADCLaBr",
+            "LaBr ZS ADC;ADC;Samples",
+            600, -500, 100
+        );
+    }
+
+
+    if (!_conf.phHPGeTag().empty()) {
+        _phDigisPerEwtHPGe = tfs->make<TH1D>(
+            "PHDigisPerEwtHPGe",
+            "HPGe PH Digis per EWT;PH Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _phSpectrumHPGe = tfs->make<TH1D>(
+            "PHSpectrumHPGe",
+            "HPGe Pulse-Height Spectrum;Pulse Height;Entries",
+            12000, 0, 12000
+        );
+
+        _ph344HPGe = tfs->make<TH1D>(
+            "PHSpectrumHPGe344",
+            "HPGe 344 keV region;Pulse Height [ADC]; Pulses/bin",
+            12000,0,12000
+        );
+
+        _ph662HPGe = tfs->make<TH1D>(
+            "PHSpectrumHPGe662",
+            "HPGe 662 keV region;Pulse Height [ADC]; Pulses/bin",
+            12000,0,12000
+        );
+
+    }
+
+    // Pulse-Height LaBr
+    if (!_conf.phLaBrTag().empty()) {
+        _phDigisPerEwtLaBr = tfs->make<TH1D>(
+            "PHDigisPerEwtLaBr",
+            "LaBr PH Digis per EWT;PH Digis per EWT;EWTs",
+            10, 0, 10
+        );
+
+        _phSpectrumLaBr = tfs->make<TH1D>(
+            "PHSpectrumLaBr",
+            "LaBr Pulse-Height Spectrum;Pulse Height;Entries",
+            12000, 0, 12000
+        );
+
+        _ph344LaBr = tfs->make<TH1D>(
+            "PHSpectrumLaBr344",
+            "LaBr 344 keV region;Pulse Height [ADC]; Pulses/bin",
+            12000,0,12000
+        );
+
+        _ph662LaBr = tfs->make<TH1D>(
+            "PHSpectrumLaBr662",
+            "LaBr 662 keV region;Pulse Height [ADC]; Pulses/bin",
+            12000,0,12000
+        );
+
+        _ph138La = tfs->make<TH1D>(
+            "PHSpectrumLaBr138",
+            "LaBr ^{138}La Region;Pulse Height [ADC]; Pulses/bin",
+            12000,0,12000
+        );
+    }
+
+    // Fragment Summaries HPGe
+    if (!_conf.HPGefragSummaryTag().empty()) {
+
+        _hNContainerFragsHPGe = tfs->make<TH1D>(
+            "NContainerFragsHPGe",
+            "HPGe Container Fragments;"
+            "Container Fragments per art Event;"
+            "art Events",
+            5, -0.5, 4.5
+        );
+
+        _hNTotalInnerFragsHPGe = tfs->make<TH1D>(
+            "NTotalInnerFragsHPGe",
+            "HPGe Inner Fragments;"
+            "Inner Fragments per art Event;"   
+            "art Events",
+            1500, 0, 1500
+        );
+
+        _fragStatusHPGe = tfs->make<TH2D>(
+            "FragmentStatusHPGe",
+            "HPGe Fragment Status;Status;Data Type",
+            3, 0.5, 3.5,
+            3, 0.5, 3.5
+        );
+
+        configureFragmentStatus(_fragStatusHPGe);
+    }
+
+    // Fragment Summaries LaBr
+    if (!_conf.LaBrfragSummaryTag().empty()) {
+
+        _hNContainerFragsLaBr = tfs->make<TH1D>(
+            "NContainerFragsLaBr",
+            "LaBr Container Fragments;"
+            "Container Fragments per art Event;"
+            "art Events",
+            5, -0.5, 4.5
+        );
+
+        _hNTotalInnerFragsLaBr = tfs->make<TH1D>(
+            "NTotalInnerFragsLaBr",
+            "LaBr Inner Fragments;"
+            "Inner Fragments per art Event;"
+            "art Events",
+            1500, 0, 1500
+        );
+
+        _fragStatusLaBr = tfs->make<TH2D>(
+            "FragmentStatusLaBr",
+            "LaBr Fragment Status;Status;Data Type",
+            3, 0.5, 3.5,
+            3, 0.5, 3.5
+        );
+
+        configureFragmentStatus(_fragStatusLaBr);
+    }
 }
 
 
-/************************************/
-  // Filling the histograms
+// Filling the histograms
+//------------------------------------------------------------------
 void DqmStm::analyze(const art::Event& event) {
-  _hVer->Fill(0.0);
-
-  if(!_conf.HPGefragSummaryTag().empty() ){
-    auto summaryHandle = event.getValidHandle<STMFragmentSummaryCollection>(_conf.HPGefragSummaryTag());
-    for (const auto& summary : *summaryHandle){
-      _hNContainerFrags->Fill(summary.nContainerFrags());
-      _hNTotalInnerFrags->Fill(summary.nInnerFrags());
-      _hNGoodRawHPGeInnerFrags ->Fill(summary.nGoodRawFrags());
-      _hNGoodZSHPGeInnerFrags ->Fill(summary.nGoodZSFrags());
-      _hNGoodPHHPGeInnerFrags ->Fill(summary.nGoodPHFrags());
-      _hNZeroRawHPGeInnerFrags ->Fill(summary.nZeroRawFrags());
-      _hNZeroZSHPGeInnerFrags ->Fill(summary.nZeroZSFrags());
-      _hNZeroPHHPGeInnerFrags ->Fill(summary.nZeroPHFrags());
-      _hNEmptyRawHPGeInnerFrags ->Fill(summary.nEmptyRawFrags());
-      _hNEmptyZSHPGeInnerFrags ->Fill(summary.nEmptyZSFrags());
-      _hNEmptyPHHPGeInnerFrags ->Fill(summary.nEmptyPHFrags());
-
+    _hVer->Fill(1.0); // Update when histogram definitions change
+    
+    // Raw Fills
+    if (!_conf.rawHPGeTag().empty()) {
+        auto rawDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.rawHPGeTag());
+        for (const auto& mu2e_evt : *rawDigiHandle) {
+            const auto& rawDigis = mu2e_evt.second;
+            _rawDigisPerEwtHPGe->Fill(rawDigis.size());
+            for (const auto& digi : rawDigis) {
+                for (const auto& adc : digi.adcs()) {
+                    _rawADCHPGe->Fill(adc);
+                }
+            }
+        }
     }
-  }
 
-  if(!_conf.LaBrfragSummaryTag().empty() ){
-    auto summaryHandle = event.getValidHandle<STMFragmentSummaryCollection>(_conf.LaBrfragSummaryTag());
-    for (const auto& summary : *summaryHandle){
-      //_hNContainerFrags->Fill(summary.nContainerFrags());
-      //_hNInnerFrags->Fill(summary.nInnerFrags());
-      _hNGoodRawLaBrInnerFrags ->Fill(summary.nGoodRawFrags());
-      _hNGoodZSLaBrInnerFrags ->Fill(summary.nGoodZSFrags());
-      _hNGoodPHLaBrInnerFrags ->Fill(summary.nGoodPHFrags());
-      _hNZeroRawLaBrInnerFrags ->Fill(summary.nZeroRawFrags());
-      _hNZeroZSLaBrInnerFrags ->Fill(summary.nZeroZSFrags());
-      _hNZeroPHLaBrInnerFrags ->Fill(summary.nZeroPHFrags());
-      _hNEmptyRawLaBrInnerFrags ->Fill(summary.nEmptyRawFrags());
-      _hNEmptyZSLaBrInnerFrags ->Fill(summary.nEmptyZSFrags());
-      _hNEmptyPHLaBrInnerFrags ->Fill(summary.nEmptyPHFrags());
+    if (!_conf.rawLaBrTag().empty()) {
+        auto rawDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.rawLaBrTag());
+        for (const auto& mu2e_evt : *rawDigiHandle) {
+            const auto& rawDigis = mu2e_evt.second;
+            _rawDigisPerEwtLaBr->Fill(rawDigis.size());
+            for (const auto& digi : rawDigis) {
+                for (const auto& adc : digi.adcs()) {
+                    _rawADCLaBr->Fill(adc);
+                }
+            }
+        }
     }
-  }
 
-  // Each art event holds many STM events, one map entry each.  The count
-  // histograms are filled once per STM event, as Offline's
-  // ValSTMWaveformDigi does.
-  if (!_conf.rawHPGeTag().empty()) {
-    auto rawDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.rawHPGeTag());
-    for (const auto& [header, rawdigis] : *rawDigiHandle) {
-      _hNRAWHPGe->Fill(rawdigis.size());
-      for (const auto& dg : rawdigis){
-        for (const auto& adc : dg.adcs()) _hRawHPGeADC->Fill(adc);}
+    // ZS Fills
+    if (!_conf.zsHPGeTag().empty()) {
+        auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsHPGeTag());
+        for (const auto& mu2e_evt : *zsDigiHandle) {
+            const auto& zsDigis = mu2e_evt.second;
+            _zsDigisPerEwtHPGe->Fill(zsDigis.size());           
+            for (const auto& digi : zsDigis) {
+                for (const auto& adc : digi.adcs()) {
+                    _zsADCHPGe->Fill(adc);
+                }
+            }
+        }
     }
-  }
 
-  if (!_conf.rawLaBrTag().empty()) {
-    auto rawDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.rawLaBrTag());
-    for (const auto& [header, rawdigis] : *rawDigiHandle) {
-      _hNRAWLaBr->Fill(rawdigis.size());
-      for (const auto& dg : rawdigis){
-        for (const auto& adc : dg.adcs()) _hRawLaBrADC->Fill(adc);}
+    if (!_conf.zsLaBrTag().empty()) {
+        auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsLaBrTag());
+        for (const auto& mu2e_evt : *zsDigiHandle) {
+            const auto& zsDigis = mu2e_evt.second;
+            _zsDigisPerEwtLaBr->Fill(zsDigis.size());
+            for (const auto& digi : zsDigis) {
+                for (const auto& adc : digi.adcs()) {
+                    _zsADCLaBr->Fill(adc);
+                }
+            }
+        }
     }
-  }
 
-  if (!_conf.zsHPGeTag().empty()) {
-    auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsHPGeTag());
-    for (const auto& [header, zsdigis] : *zsDigiHandle) {
-      _hNZSHPGe->Fill(zsdigis.size());
-      for (const auto& dg : zsdigis){
-        for (const auto& adc : dg.adcs()) _hZSHPGeADC->Fill(adc);}
+    // PH Fills
+    if (!_conf.phHPGeTag().empty()) {
+        auto phDigiHandle = event.getValidHandle<STMPHDigiCollectionMap>(_conf.phHPGeTag());
+        for (const auto& mu2e_evt : *phDigiHandle) {
+            const auto& phDigis = mu2e_evt.second;
+            _phDigisPerEwtHPGe->Fill(phDigis.size());
+            for (const auto& digi : phDigis) {
+                const auto ph = digi.energy() * -1;
+                _phSpectrumHPGe->Fill(ph);
+            }
+        }
     }
-  }
 
-  if (!_conf.zsLaBrTag().empty()) {
-    auto zsDigiHandle = event.getValidHandle<STMWaveformDigiCollectionMap>(_conf.zsLaBrTag());
-    for (const auto& [header, zsdigis] : *zsDigiHandle) {
-      _hNZSLaBr->Fill(zsdigis.size());
-      for (const auto& dg : zsdigis){
-        for (const auto& adc : dg.adcs()) _hZSLaBrADC->Fill(adc);}
+
+    if (!_conf.phLaBrTag().empty()) {
+        auto phDigiHandle = event.getValidHandle<STMPHDigiCollectionMap>(_conf.phLaBrTag());
+        for (const auto& mu2e_evt : *phDigiHandle) {
+            const auto& phDigis = mu2e_evt.second;
+            _phDigisPerEwtLaBr->Fill(phDigis.size());
+            for (const auto& digi : phDigis) {
+                const auto ph = digi.energy() * -1;
+                _phSpectrumLaBr->Fill(ph);
+            }
+        }
     }
-  }
+    
+    // Fragment Summaries
+    if (!_conf.HPGefragSummaryTag().empty()) {
+        auto summaryHandle = event.getValidHandle<STMFragmentSummaryCollection>(_conf.HPGefragSummaryTag());
+        for (const auto& summary : *summaryHandle) {
+            _hNContainerFragsHPGe->Fill(summary.nContainerFrags());
+            _hNTotalInnerFragsHPGe->Fill(summary.nInnerFrags());
 
-  if (!_conf.phHPGeTag().empty()) {
-    auto phDigiHandle = event.getValidHandle<STMPHDigiCollectionMap>(_conf.phHPGeTag());
-    for (const auto& [header, phDigis] : *phDigiHandle) {
-      _hNPHHPGe->Fill(phDigis.size());
-      for (const auto& phDigi: phDigis) {
-        _hPulseHeightHPGe->Fill(phDigi.energy());
-      }
+            fillFragmentStatus(_fragStatusHPGe, summary);
+        }
     }
-  }
 
-  if (!_conf.phLaBrTag().empty()) {
-    auto phDigiHandle = event.getValidHandle<STMPHDigiCollectionMap>(_conf.phLaBrTag());
-    for (const auto& [header, phDigis] : *phDigiHandle) {
-      _hNPHLaBr->Fill(phDigis.size());
-      for (const auto& phDigi: phDigis) {
-        _hPulseHeightLaBr->Fill(phDigi.energy());
-      }
+    if (!_conf.LaBrfragSummaryTag().empty()) {
+        auto summaryHandle =event.getValidHandle<STMFragmentSummaryCollection>(_conf.LaBrfragSummaryTag());
+        for (const auto& summary : *summaryHandle) {
+            _hNContainerFragsLaBr->Fill(summary.nContainerFrags());
+            _hNTotalInnerFragsLaBr->Fill(summary.nInnerFrags());
+            fillFragmentStatus(_fragStatusLaBr, summary);
+        }
     }
-  }
-
-
 }
-} //namespace mu2e
-  
+
+// Fit around peaks to get number of events in signal
+// ---------------------------------------------------
+void DqmStm::endJob() {
+
+    // Raw Waveform Fits
+    // -----------------
+    if (_rawADCHPGe && _rawADCHPGe->GetEntries() > 0) {
+        fitHPGeCrystalBall();
+    }
+    if (_rawADCLaBr && _rawADCLaBr->GetEntries() > 0) {
+        fitLaBrGaussian();
+    }
+
+    // HPGe Pulse-Height Fits
+    // ----------------------
+    
+    if (_phSpectrumHPGe) {
+        // Add axis to the ph
+        addEnergyAxis(*_phSpectrumHPGe, _conf.HPGeSlope(), _conf.HPGeIntercept());
+        
+        // Zoom into Peaks of Interest
+        zoomIntoExpectedPeak(*_ph344HPGe, *_phSpectrumHPGe, 344.0, _conf.HPGeSlope(), _conf.HPGeIntercept(), 0.003);
+        addEnergyAxis(*_ph344HPGe, _conf.HPGeSlope(), _conf.HPGeIntercept());
+        zoomIntoExpectedPeak(*_ph662HPGe, *_phSpectrumHPGe, 662.0, _conf.HPGeSlope(), _conf.HPGeIntercept(), 0.003);
+        addEnergyAxis(*_ph662HPGe, _conf.HPGeSlope(), _conf.HPGeIntercept());
+
+        // Perform Fits 
+        fitHPGe662();
+    }
+
+    // LaBr Pulse-Height Fits
+    // ----------------------
+    if (_phSpectrumLaBr) {
+        addEnergyAxis(*_phSpectrumLaBr, _conf.LaBrSlope(), _conf.LaBrIntercept());
+        
+        // Zoom into Peaks
+        zoomIntoExpectedPeak(*_ph344LaBr, *_phSpectrumLaBr, 344.0, _conf.LaBrSlope(), _conf.LaBrIntercept(), 0.03);
+        addEnergyAxis(*_ph344LaBr, _conf.LaBrSlope(), _conf.LaBrIntercept());
+        zoomIntoExpectedPeak(*_ph662LaBr, *_phSpectrumLaBr, 662.0, _conf.LaBrSlope(), _conf.LaBrIntercept(), 0.03);
+        addEnergyAxis(*_ph662LaBr, _conf.LaBrSlope(), _conf.LaBrIntercept());
+        zoomInto138LaPeaks(_conf.LaBrSlope(), _conf.LaBrIntercept(), 0.03);
+        addEnergyAxis(*_ph138La, _conf.LaBrSlope(), _conf.LaBrIntercept());
+
+        // Perform Fits
+        fitLaBr344();
+        fitLaBrDoublePeak();
+
+    }
+}
+
+
+} // namespace mu2e
+
 DEFINE_ART_MODULE(mu2e::DqmStm)
